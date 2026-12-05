@@ -4,7 +4,7 @@
 // Board: Elegoo Mega2560 R3. The Mega has enough pins for the parallel LCD
 // and the direct keypad, so no I2C backpack or PCF8574 expander is needed.
 // Any pin, including A0-A15, works as a plain digital pin. Nothing here
-// needs PWM, because both motors are steppers.
+// needs PWM, because all three motors are steppers.
 //
 // The input side (colour sensor, input roller, input IR sensor) was cut
 // from the project, so it has no pins.
@@ -20,8 +20,9 @@
 //  - D35       carousel home switch.
 //  - A0-A3     carousel stepper driver.
 //  - A4-A11    keypad.
+//  - A12-A15   lift stepper driver (rack and pinion).
 //
-// Power: the two stepper drivers take + and - from their own 5V supply
+// Power: the three stepper drivers take + and - from their own 5V supply
 // (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
 //
 // Use sensor-tests/pin-finder to check the wiring matches this file.
@@ -63,6 +64,12 @@ constexpr uint8_t kPinCarouselIn2 = A1;
 constexpr uint8_t kPinCarouselIn3 = A2;
 constexpr uint8_t kPinCarouselIn4 = A3;
 constexpr uint8_t kPinCarouselHome = 35;
+
+// Lift: rack and pinion that raises and drops.
+constexpr uint8_t kPinLiftIn1 = A12;
+constexpr uint8_t kPinLiftIn2 = A13;
+constexpr uint8_t kPinLiftIn3 = A14;
+constexpr uint8_t kPinLiftIn4 = A15;
 
 // Output roller (pushes a bill out to the player).
 constexpr uint8_t kPinOutputRollerIn1 = 30;
