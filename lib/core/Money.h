@@ -5,7 +5,7 @@
 //
 // Rules:
 //  - Money is always a whole number of dollars in an int32_t. Never float.
-//    (int on the Uno is only 16 bits and overflows past 32,767.)
+//    (int on the Mega is only 16 bits and overflows past 32,767.)
 //  - Carousel slot n holds denomination n: slot 0 = $1 ... slot 6 = $500.
 //    The CAD team labels the physical slots in the same order.
 

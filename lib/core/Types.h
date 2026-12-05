@@ -3,7 +3,7 @@
 // FROZEN v1 (2026-11-15). Change only through a pull request reviewed by
 // Felix and by the owner of every module that uses the type you change.
 //
-// Plain C++ only: no Arduino.h, so this compiles on the Uno and on a laptop
+// Plain C++ only: no Arduino.h, so this compiles on the Mega and on a laptop
 // for unit tests.
 
 #pragma once

@@ -1,6 +1,6 @@
 // IKeypad.h - the 4x4 keypad.
-// Owner: Minh. Current driver: MatrixKeypad (8 Uno pins). Planned: a
-// PCF8574 I2C expander driver, which frees those pins.
+// Owner: Minh. Current driver: MatrixKeypad (8 pins on the Mega). The Mega
+// has enough pins, so the planned PCF8574 expander driver is not needed.
 //
 // FROZEN v1 (2026-11-15). Change only through a pull request reviewed by
 // Felix and by the owner of every module that uses it.

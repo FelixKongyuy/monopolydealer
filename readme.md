@@ -47,7 +47,7 @@ Files marked *(planned)* don't exist yet. They show where new code should go.
 
 ```
 monopolydealer/
-├── platformio.ini            # build settings: "uno" (real board) and "native" (laptop tests)
+├── platformio.ini            # build settings: "mega" (real board) and "native" (laptop tests)
 ├── readme.md                 # this file
 ├── .gitignore                # files Git should never upload
 ├── .github/
@@ -177,7 +177,7 @@ One branch = one task. Small branches get reviewed faster.
 
 ```bash
 pio test -e native     # runs the unit tests on your laptop
-pio run                # checks that it builds for the Uno
+pio run                # checks that it builds for the Mega
 pio run -t upload      # (optional) uploads to the board plugged in by USB
 ```
 
@@ -216,7 +216,7 @@ Or from the terminal: `gh pr create --fill`
 
 ### Step 7: Wait for CI and a review
 
-**CI** is the automatic check. GitHub builds your code for the Uno and runs every unit test, usually in about a minute.
+**CI** is the automatic check. GitHub builds your code for the Mega and runs every unit test, usually in about a minute.
 
 - **Where to see it:** at the bottom of your pull request, next to "All checks have passed" or "Some checks were not successful". The **Actions** tab at the top of the repo lists every run.
 - **Green ✓:** it passed.
@@ -297,11 +297,11 @@ Homing gives up after 1 full turn and returns HardwareFault.
 
 ## 6. Coding rules
 
-The Uno has only **2 KB of RAM**, which is less than this README. Most of these rules come from that.
+The Mega has only **8 KB of RAM**, about half the size of this README. Most of these rules come from that.
 
 | Rule | Why |
 |---|---|
-| Money is a whole number in `int32_t`. Never `float`. | Floats round, so $0.01 errors creep in. `int` on the Uno is only 16 bits and breaks past 32,767. |
+| Money is a whole number in `int32_t`. Never `float`. | Floats round, so $0.01 errors creep in. `int` on the Mega is only 16 bits and breaks past 32,767. |
 | No `String`, `new` or `malloc`. Use fixed `char` arrays. | They break RAM into pieces until the board freezes mid-game. |
 | Wrap printed text in `F("...")`. | Keeps the text in flash instead of using up RAM. |
 | No `delay()` outside `setup()`. Use `millis()` and an `update()` function. | `delay()` freezes everything, including the keypad, while a motor runs. |

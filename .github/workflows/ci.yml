@@ -19,5 +19,5 @@ jobs:
       - run: pip install platformio
       - name: Unit tests (laptop)
         run: pio test -e native
-      - name: Build for the Uno
-        run: pio run -e uno
+      - name: Build for the Mega
+        run: pio run -e mega

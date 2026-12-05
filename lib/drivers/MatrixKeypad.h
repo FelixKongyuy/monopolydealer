@@ -1,4 +1,4 @@
-// MatrixKeypad.h - IKeypad for a 4x4 membrane keypad wired to 8 Uno pins.
+// MatrixKeypad.h - IKeypad for a 4x4 membrane keypad wired to 8 Mega pins.
 // Owner: Minh. Uses the "Keypad" library by Mark Stanley and Alexander Brevig.
 //
 // Arduino-only: lives in lib/drivers so the laptop tests never compile it.
