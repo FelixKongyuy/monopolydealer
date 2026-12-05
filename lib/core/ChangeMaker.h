@@ -18,7 +18,7 @@
 //  - Plain greedy (largest bill first) is NOT enough once stock runs low.
 //    Example: owe $60 holding one $50, three $20, no $10 or $5.
 //    Greedy takes the $50 and gets stuck; the answer is 3 x $20.
-//  - No heap, no big lookup tables (the Uno has 2 KB of RAM). A depth-first
+//  - No heap, no big lookup tables (the Mega has 8 KB of RAM). A depth-first
 //    search over the 7 denominations with pruning fits easily.
 
 #pragma once
