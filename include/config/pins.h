@@ -4,23 +4,24 @@
 // Board: Elegoo Mega2560 R3. The Mega has enough pins for the parallel LCD
 // and the direct keypad, so no I2C backpack or PCF8574 expander is needed.
 // Any pin, including A0-A15, works as a plain digital pin. Nothing here
-// needs PWM, because all three motors are steppers.
+// needs PWM, because both motors are steppers.
+//
+// The input side (colour sensor, input roller, input IR sensor) was cut
+// from the project, so it has no pins.
 //
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
-//  - D2/D3     IR bill sensors.
+//  - D3        output IR bill sensor.
 //  - D10       Pass GO button (same pin as on the Uno).
 //  - D11/D12   LCD E and RS (same pins as on the Uno).
 //  - D13       on-board LED, left free for debugging.
-//  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
 //  - D22-D25   LCD data D4-D7 (on the Uno these were A0-A3).
 //  - D30-D33   output roller stepper driver.
 //  - D35       carousel home switch.
 //  - A0-A3     carousel stepper driver.
 //  - A4-A11    keypad.
-//  - A12-A15   input roller stepper driver.
 //
-// Power: the three stepper drivers take + and - from their own 5V supply
+// Power: the two stepper drivers take + and - from their own 5V supply
 // (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
 //
 // Use sensor-tests/pin-finder to check the wiring matches this file.
@@ -52,11 +53,6 @@ constexpr uint8_t kPinKeypadCols[kKeypadCols] = {A8, A9, A10, A11};
 // One leg to this pin, the other to GND. Uses the internal pull-up.
 constexpr uint8_t kPinPassGo = 10;
 
-// ---------- Colour sensor (APDS9960, I2C) ----------
-// SDA -> D20, SCL -> D21 (the Wire library uses these automatically).
-// VCC -> 3.3V, not 5V. INT is optional and reserved here.
-constexpr uint8_t kPinColorInt = 19;
-
 // ---------- Stepper drivers: 28BYJ-48 + ULN2003 ----------
 // Each driver's IN1-IN4 in order. The driver's LEDs A-D match IN1-IN4.
 
@@ -68,19 +64,12 @@ constexpr uint8_t kPinCarouselIn3 = A2;
 constexpr uint8_t kPinCarouselIn4 = A3;
 constexpr uint8_t kPinCarouselHome = 35;
 
-// Input roller (feeds a bill in to be sorted).
-constexpr uint8_t kPinInputRollerIn1 = A12;
-constexpr uint8_t kPinInputRollerIn2 = A13;
-constexpr uint8_t kPinInputRollerIn3 = A14;
-constexpr uint8_t kPinInputRollerIn4 = A15;
-
 // Output roller (pushes a bill out to the player).
 constexpr uint8_t kPinOutputRollerIn1 = 30;
 constexpr uint8_t kPinOutputRollerIn2 = 31;
 constexpr uint8_t kPinOutputRollerIn3 = 32;
 constexpr uint8_t kPinOutputRollerIn4 = 33;
 
-// ---------- IR bill sensors ----------
+// ---------- Output IR bill sensor ----------
 // S -> pin, + -> 5V, - -> GND.
-constexpr uint8_t kPinInputBillSensor = 2;
 constexpr uint8_t kPinOutputBillSensor = 3;
