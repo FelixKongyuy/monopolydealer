@@ -9,14 +9,16 @@
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
 //  - D2/D3     IR bill sensors.
+//  - D10       Pass GO button (same pin as on the Uno).
+//  - D11/D12   LCD E and RS (same pins as on the Uno).
+//  - D13       on-board LED, left free for debugging.
 //  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
-//  - D22-D27   LCD.
+//  - D22-D25   LCD data D4-D7 (on the Uno these were A0-A3).
 //  - D30-D33   output roller stepper driver.
-//  - D34/D35   Pass GO button and carousel home switch.
+//  - D35       carousel home switch.
 //  - A0-A3     carousel stepper driver.
 //  - A4-A11    keypad.
 //  - A12-A15   input roller stepper driver.
-//  - D13       on-board LED, left free for debugging.
 //
 // Power: the three stepper drivers take + and - from their own 5V supply
 // (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
@@ -31,12 +33,12 @@
 // ---------- LCD1602, parallel 4-bit mode ----------
 // LCD pins 1 VSS->GND, 2 VDD->5V, 3 V0->10k pot wiper, 5 RW->GND,
 // 15 A->5V through 220 ohm, 16 K->GND. Data pins D0-D3 unused.
-constexpr uint8_t kPinLcdRs = 22;
-constexpr uint8_t kPinLcdEnable = 23;
-constexpr uint8_t kPinLcdD4 = 24;
-constexpr uint8_t kPinLcdD5 = 25;
-constexpr uint8_t kPinLcdD6 = 26;
-constexpr uint8_t kPinLcdD7 = 27;
+constexpr uint8_t kPinLcdRs = 12;
+constexpr uint8_t kPinLcdEnable = 11;
+constexpr uint8_t kPinLcdD4 = 22;
+constexpr uint8_t kPinLcdD5 = 23;
+constexpr uint8_t kPinLcdD6 = 24;
+constexpr uint8_t kPinLcdD7 = 25;
 
 // ---------- 4x4 membrane keypad ----------
 // Keypad ribbon, left to right: A4 A5 A6 A7 (rows) A8 A9 A10 A11 (columns).
@@ -48,7 +50,7 @@ constexpr uint8_t kPinKeypadCols[kKeypadCols] = {A8, A9, A10, A11};
 
 // ---------- Pass GO button ----------
 // One leg to this pin, the other to GND. Uses the internal pull-up.
-constexpr uint8_t kPinPassGo = 34;
+constexpr uint8_t kPinPassGo = 10;
 
 // ---------- Colour sensor (APDS9960, I2C) ----------
 // SDA -> D20, SCL -> D21 (the Wire library uses these automatically).
