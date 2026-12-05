@@ -3,18 +3,25 @@
 //
 // Board: Elegoo Mega2560 R3. The Mega has enough pins for the parallel LCD
 // and the direct keypad, so no I2C backpack or PCF8574 expander is needed.
+// Any pin, including A0-A15, works as a plain digital pin. Nothing here
+// needs PWM, because all three motors are steppers.
 //
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
-//  - D2-D7     rollers: PWM speed, direction and bill sensors.
+//  - D2/D3     IR bill sensors.
 //  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
-//  - D22-D36   keypad on the even pins, LCD on the odd pins (end header).
-//  - D38-D48   Pass GO button, carousel stepper and home switch.
+//  - D22-D27   LCD.
+//  - D30-D33   output roller stepper driver.
+//  - D34/D35   Pass GO button and carousel home switch.
+//  - A0-A3     carousel stepper driver.
+//  - A4-A11    keypad.
+//  - A12-A15   input roller stepper driver.
 //  - D13       on-board LED, left free for debugging.
-//  - D50-D53   SPI, A0-A15 analog: free for later parts.
 //
-// PROVISIONAL: the carousel and roller pins are reserved for the drivers that
-// are still being written. Confirm them here before wiring those parts.
+// Power: the three stepper drivers take + and - from their own 5V supply
+// (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
+//
+// Use sensor-tests/pin-finder to check the wiring matches this file.
 
 #pragma once
 
@@ -24,47 +31,54 @@
 // ---------- LCD1602, parallel 4-bit mode ----------
 // LCD pins 1 VSS->GND, 2 VDD->5V, 3 V0->10k pot wiper, 5 RW->GND,
 // 15 A->5V through 220 ohm, 16 K->GND. Data pins D0-D3 unused.
-constexpr uint8_t kPinLcdRs = 23;
-constexpr uint8_t kPinLcdEnable = 25;
-constexpr uint8_t kPinLcdD4 = 27;
-constexpr uint8_t kPinLcdD5 = 29;
-constexpr uint8_t kPinLcdD6 = 31;
-constexpr uint8_t kPinLcdD7 = 33;
+constexpr uint8_t kPinLcdRs = 22;
+constexpr uint8_t kPinLcdEnable = 23;
+constexpr uint8_t kPinLcdD4 = 24;
+constexpr uint8_t kPinLcdD5 = 25;
+constexpr uint8_t kPinLcdD6 = 26;
+constexpr uint8_t kPinLcdD7 = 27;
 
 // ---------- 4x4 membrane keypad ----------
-// Keypad ribbon, left to right: D22 D24 D26 D28 (rows) D30 D32 D34 D36
-// (columns). These are 8 neighbouring pins on one row of the end header.
+// Keypad ribbon, left to right: A4 A5 A6 A7 (rows) A8 A9 A10 A11 (columns).
+// If keys come out wrong, run the pin finder's "k" test and paste its lines.
 constexpr uint8_t kKeypadRows = 4;
 constexpr uint8_t kKeypadCols = 4;
-constexpr uint8_t kPinKeypadRows[kKeypadRows] = {22, 24, 26, 28};
-constexpr uint8_t kPinKeypadCols[kKeypadCols] = {30, 32, 34, 36};
+constexpr uint8_t kPinKeypadRows[kKeypadRows] = {A4, A5, A6, A7};
+constexpr uint8_t kPinKeypadCols[kKeypadCols] = {A8, A9, A10, A11};
 
 // ---------- Pass GO button ----------
 // One leg to this pin, the other to GND. Uses the internal pull-up.
-constexpr uint8_t kPinPassGo = 38;
+constexpr uint8_t kPinPassGo = 34;
 
 // ---------- Colour sensor (APDS9960, I2C) ----------
 // SDA -> D20, SCL -> D21 (the Wire library uses these automatically).
 // VCC -> 3.3V, not 5V. INT is optional and reserved here.
 constexpr uint8_t kPinColorInt = 19;
 
-// ---------- Carousel: 28BYJ-48 stepper + ULN2003 + home switch ----------
-// ULN2003 IN1-IN4 in order. The ULN2003 board takes 5V and GND for the motor.
-constexpr uint8_t kPinCarouselIn1 = 40;
-constexpr uint8_t kPinCarouselIn2 = 42;
-constexpr uint8_t kPinCarouselIn3 = 44;
-constexpr uint8_t kPinCarouselIn4 = 46;
-// Reed (magnetic) home switch: one leg to this pin, the other to GND.
-constexpr uint8_t kPinCarouselHome = 48;
+// ---------- Stepper drivers: 28BYJ-48 + ULN2003 ----------
+// Each driver's IN1-IN4 in order. The driver's LEDs A-D match IN1-IN4.
 
-// ---------- Rollers: DC motors through a motor driver ----------
-// Speed pins must be PWM (D2-D13 or D44-D46 on the Mega). The motors are
-// powered from the driver's own supply, never from a Mega pin.
-// Bill sensors are the IR modules: S -> pin, + -> 5V, - -> GND.
-constexpr uint8_t kPinInputRollerSpeed = 5;
-constexpr uint8_t kPinInputRollerDir = 4;
+// Carousel, plus its reed (magnetic) home switch: one leg to the pin,
+// the other to GND.
+constexpr uint8_t kPinCarouselIn1 = A0;
+constexpr uint8_t kPinCarouselIn2 = A1;
+constexpr uint8_t kPinCarouselIn3 = A2;
+constexpr uint8_t kPinCarouselIn4 = A3;
+constexpr uint8_t kPinCarouselHome = 35;
+
+// Input roller (feeds a bill in to be sorted).
+constexpr uint8_t kPinInputRollerIn1 = A12;
+constexpr uint8_t kPinInputRollerIn2 = A13;
+constexpr uint8_t kPinInputRollerIn3 = A14;
+constexpr uint8_t kPinInputRollerIn4 = A15;
+
+// Output roller (pushes a bill out to the player).
+constexpr uint8_t kPinOutputRollerIn1 = 30;
+constexpr uint8_t kPinOutputRollerIn2 = 31;
+constexpr uint8_t kPinOutputRollerIn3 = 32;
+constexpr uint8_t kPinOutputRollerIn4 = 33;
+
+// ---------- IR bill sensors ----------
+// S -> pin, + -> 5V, - -> GND.
 constexpr uint8_t kPinInputBillSensor = 2;
-
-constexpr uint8_t kPinOutputRollerSpeed = 6;
-constexpr uint8_t kPinOutputRollerDir = 7;
 constexpr uint8_t kPinOutputBillSensor = 3;
