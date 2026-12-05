@@ -16,11 +16,11 @@
 //  - D11/D12   LCD E and RS (same pins as on the Uno).
 //  - D13       on-board LED, left free for debugging.
 //  - D22-D25   LCD data D4-D7 (on the Uno these were A0-A3).
-//  - D30-D33   output roller stepper driver.
+//  - D30-D33   output roller stepper driver (provisional).
 //  - D35       carousel home switch.
-//  - A0-A3     carousel stepper driver.
+//  - A0-A3     lift stepper driver (rack and pinion). Wired.
 //  - A4-A11    keypad.
-//  - A12-A15   lift stepper driver (rack and pinion).
+//  - A12-A15   carousel stepper driver (provisional).
 //
 // Power: the three stepper drivers take + and - from their own 5V supply
 // (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
@@ -57,21 +57,21 @@ constexpr uint8_t kPinPassGo = 10;
 // ---------- Stepper drivers: 28BYJ-48 + ULN2003 ----------
 // Each driver's IN1-IN4 in order. The driver's LEDs A-D match IN1-IN4.
 
-// Carousel, plus its reed (magnetic) home switch: one leg to the pin,
-// the other to GND.
-constexpr uint8_t kPinCarouselIn1 = A0;
-constexpr uint8_t kPinCarouselIn2 = A1;
-constexpr uint8_t kPinCarouselIn3 = A2;
-constexpr uint8_t kPinCarouselIn4 = A3;
+// Lift: rack and pinion that raises and drops. Wired.
+constexpr uint8_t kPinLiftIn1 = A0;
+constexpr uint8_t kPinLiftIn2 = A1;
+constexpr uint8_t kPinLiftIn3 = A2;
+constexpr uint8_t kPinLiftIn4 = A3;
+
+// Carousel (provisional pins), plus its magnet sensor module for homing:
+// DO -> pin, + -> 5V, G -> GND.
+constexpr uint8_t kPinCarouselIn1 = A12;
+constexpr uint8_t kPinCarouselIn2 = A13;
+constexpr uint8_t kPinCarouselIn3 = A14;
+constexpr uint8_t kPinCarouselIn4 = A15;
 constexpr uint8_t kPinCarouselHome = 35;
 
-// Lift: rack and pinion that raises and drops.
-constexpr uint8_t kPinLiftIn1 = A12;
-constexpr uint8_t kPinLiftIn2 = A13;
-constexpr uint8_t kPinLiftIn3 = A14;
-constexpr uint8_t kPinLiftIn4 = A15;
-
-// Output roller (pushes a bill out to the player).
+// Output roller (provisional pins; pushes a bill out to the player).
 constexpr uint8_t kPinOutputRollerIn1 = 30;
 constexpr uint8_t kPinOutputRollerIn2 = 31;
 constexpr uint8_t kPinOutputRollerIn3 = 32;
