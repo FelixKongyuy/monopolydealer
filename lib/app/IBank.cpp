@@ -1,345 +1,187 @@
+// IBank.cpp - the CarouselBank class (see CarouselBank.h).
+// Owner: Aung.
+
+#include "CarouselBank.h"
 #include "IBank.h"
-#include "IRoller.h"
+#include "ChangeMaker.h"
 
-// ---------------------------------------------------------------------------
-// Interfaces for collaborating modules (replace/map to your actual headers)
-// ---------------------------------------------------------------------------
+CarouselBank::CarouselBank(ICarousel& carousel, IRoller& outputRoller)
+    : carousel_(carousel),
+      roller_(outputRoller),
+      ledger_(),
+      state_(State::NotStarted),
+      lastResult_(Result::NotReady),
+      plan_(emptyCounts()),
+      slot_(0),
+      paidSoFar_(0) {}
 
-class ICarousel {
- public:
-  virtual Result begin() = 0;
-  virtual void update() = 0;
-  virtual Result moveToSlot(uint8_t slotIndex) = 0;
-  virtual bool isBusy() const = 0;
-  virtual Result lastResult() const = 0;
-  virtual ~ICarousel() = default;
-};
+Result CarouselBank::begin(const BillCounts& startStock) {
+  const Result stock = ledger_.setCounts(startStock);
+  if (stock != Result::Ok) {
+    lastResult_ = stock;
+    return stock;
+  }
 
-class IColorSensor {
- public:
-  virtual Result begin() = 0;
-  virtual Result read(ColorReading& outReading) = 0;
-  virtual ~IColorSensor() = default;
-};
+  plan_ = emptyCounts();
+  paidSoFar_ = 0;
 
-struct PayoutStep {
-  uint8_t slotIndex;
-  int32_t denomination;
-  uint8_t count;
-};
-
-class IBackendStorage {
- public:
-  virtual Result planPayout(int32_t amount, PayoutStep* plan,
-                            uint8_t maxSteps, uint8_t& outStepCount) const = 0;
-  virtual Result classifyBill(const ColorReading& reading,
-                              int32_t& outDenomination) const = 0;
-  virtual Result findSlotForDeposit(int32_t denomination,
-                                    uint8_t& outSlotIndex) const = 0;
-  virtual void recordDeposit(uint8_t slotIndex, int32_t denomination) = 0;
-  virtual void recordWithdrawal(uint8_t slotIndex, int32_t denomination) = 0;
-  virtual ~IBackendStorage() = default;
-};
-
-// ---------------------------------------------------------------------------
-// Concrete Bank Implementation (matches unchanged IBank.h)
-// ---------------------------------------------------------------------------
-
-namespace {
-
-constexpr uint8_t kMaxPayoutSteps = 16;
-
-class Bank final : public IBank {
- public:
-  Bank(IRoller& inputRoller, IRoller& outputRoller, ICarousel& carousel,
-       IColorSensor& colorSensor, IBackendStorage& storage)
-      : inputRoller_(inputRoller),
-        outputRoller_(outputRoller),
-        carousel_(carousel),
-        colorSensor_(colorSensor),
-        storage_(storage) {}
-
-  // Called once during setup (not part of IBank interface)
-  Result begin() {
-    Result r = inputRoller_.begin();
-    if (r != Result::Ok) return r;
-
-    r = outputRoller_.begin();
-    if (r != Result::Ok) return r;
-
-    r = carousel_.begin();
-    if (r != Result::Ok) return r;
-
-    r = colorSensor_.begin();
-    if (r != Result::Ok) return r;
-
+  const Result homing = carousel_.startHoming();
+  if (homing != Result::Ok) {
     state_ = State::Idle;
-    lastResult_ = Result::Ok;
-    countedTotal_ = 0;
-    return Result::Ok;
+    lastResult_ = homing;
+    return homing;
   }
 
-  // Called every loop() iteration (not part of IBank interface)
-  void update() {
-    inputRoller_.update();
-    outputRoller_.update();
-    carousel_.update();
-
-    switch (state_) {
-      case State::Uninitialized:
-      case State::Idle:
-        break;
-
-      // -------------------- PAYOUT STATE MACHINE --------------------
-      case State::PayoutMovingCarousel:
-        if (!carousel_.isBusy()) {
-          if (carousel_.lastResult() != Result::Ok) {
-            finish(carousel_.lastResult());
-            return;
-          }
-          Result feedRes = outputRoller_.startFeedOne();
-          if (feedRes != Result::Ok) {
-            finish(feedRes);
-            return;
-          }
-          state_ = State::PayoutDispensingBill;
-        }
-        break;
-
-      case State::PayoutDispensingBill:
-        if (!outputRoller_.isBusy()) {
-          Result res = outputRoller_.lastResult();
-          if (res != Result::Ok) {
-            finish(res);
-            return;
-          }
-
-          PayoutStep& step = payoutPlan_[currentStepIdx_];
-          storage_.recordWithdrawal(step.slotIndex, step.denomination);
-          billsRemainingInStep_--;
-
-          if (billsRemainingInStep_ > 0) {
-            Result nextFeed = outputRoller_.startFeedOne();
-            if (nextFeed != Result::Ok) {
-              finish(nextFeed);
-            }
-          } else {
-            currentStepIdx_++;
-            if (currentStepIdx_ >= payoutStepCount_) {
-              finish(Result::Ok);
-            } else {
-              billsRemainingInStep_ = payoutPlan_[currentStepIdx_].count;
-              Result moveRes =
-                  carousel_.moveToSlot(payoutPlan_[currentStepIdx_].slotIndex);
-              if (moveRes != Result::Ok) {
-                finish(moveRes);
-              } else {
-                state_ = State::PayoutMovingCarousel;
-              }
-            }
-          }
-        }
-        break;
-
-      // ------------------- COUNTING STATE MACHINE -------------------
-      case State::CountingFeedingBill:
-        if (!inputRoller_.isBusy()) {
-          Result res = inputRoller_.lastResult();
-          if (res == Result::Empty) {
-            finish(Result::Ok);
-            return;
-          }
-          if (res != Result::Ok) {
-            finish(res);
-            return;
-          }
-
-          ColorReading reading{};
-          Result sensorRes = colorSensor_.read(reading);
-          if (sensorRes != Result::Ok) {
-            finish(sensorRes);
-            return;
-          }
-
-          int32_t denom = 0;
-          Result classRes = storage_.classifyBill(reading, denom);
-          if (classRes != Result::Ok) {
-            finish(classRes);
-            return;
-          }
-
-          uint8_t targetSlot = 0;
-          Result slotRes = storage_.findSlotForDeposit(denom, targetSlot);
-          if (slotRes != Result::Ok) {
-            finish(slotRes);
-            return;
-          }
-
-          pendingDenomination_ = denom;
-          pendingSlot_ = targetSlot;
-
-          Result moveRes = carousel_.moveToSlot(targetSlot);
-          if (moveRes != Result::Ok) {
-            finish(moveRes);
-            return;
-          }
-          state_ = State::CountingMovingCarousel;
-        }
-        break;
-
-      case State::CountingMovingCarousel:
-        if (!carousel_.isBusy()) {
-          if (carousel_.lastResult() != Result::Ok) {
-            finish(carousel_.lastResult());
-            return;
-          }
-
-          storage_.recordDeposit(pendingSlot_, pendingDenomination_);
-          countedTotal_ += pendingDenomination_;
-
-          Result nextFeed = inputRoller_.startFeedOne();
-          if (nextFeed != Result::Ok) {
-            finish(nextFeed);
-            return;
-          }
-          state_ = State::CountingFeedingBill;
-        }
-        break;
-    }
-  }
-
-  // -------------------- IBank Overrides --------------------
-  bool canPayOut(int32_t amount) const override {
-    if (amount <= 0) {
-      return false;
-    }
-    PayoutStep dummyPlan[kMaxPayoutSteps];
-    uint8_t stepCount = 0;
-    return storage_.planPayout(amount, dummyPlan, kMaxPayoutSteps, stepCount) ==
-           Result::Ok;
-  }
-
-  Result startPayOut(int32_t amount) override {
-    if (state_ == State::Uninitialized) {
-      return Result::NotReady;
-    }
-    if (isBusy()) {
-      return Result::Busy;
-    }
-    if (amount <= 0) {
-      return Result::InvalidArgument;
-    }
-
-    payoutStepCount_ = 0;
-    Result planRes = storage_.planPayout(amount, payoutPlan_, kMaxPayoutSteps,
-                                         payoutStepCount_);
-    if (planRes != Result::Ok) {
-      lastResult_ = planRes;
-      return planRes;
-    }
-
-    currentStepIdx_ = 0;
-    billsRemainingInStep_ = payoutPlan_[0].count;
-
-    Result moveRes = carousel_.moveToSlot(payoutPlan_[0].slotIndex);
-    if (moveRes != Result::Ok) {
-      lastResult_ = moveRes;
-      return moveRes;
-    }
-
-    state_ = State::PayoutMovingCarousel;
-    return Result::Ok;
-  }
-
-  Result startCounting() override {
-    if (state_ == State::Uninitialized) {
-      return Result::NotReady;
-    }
-    if (isBusy()) {
-      return Result::Busy;
-    }
-
-    countedTotal_ = 0;
-    pendingDenomination_ = 0;
-    pendingSlot_ = 0;
-
-    Result feedRes = inputRoller_.startFeedOne();
-    if (feedRes != Result::Ok) {
-      lastResult_ = feedRes;
-      return feedRes;
-    }
-
-    state_ = State::CountingFeedingBill;
-    return Result::Ok;
-  }
-
-  bool isBusy() const override {
-    return state_ != State::Uninitialized && state_ != State::Idle;
-  }
-
-  Result lastResult() const override {
-    return lastResult_;
-  }
-
-  int32_t countedTotal() const override {
-    return countedTotal_;
-  }
-
- private:
-  enum class State : uint8_t {
-    Uninitialized,
-    Idle,
-    PayoutMovingCarousel,
-    PayoutDispensingBill,
-    CountingFeedingBill,
-    CountingMovingCarousel
-  };
-
-  void finish(Result outcome) {
-    lastResult_ = outcome;
-    state_ = State::Idle;
-  }
-
-  IRoller& inputRoller_;
-  IRoller& outputRoller_;
-  ICarousel& carousel_;
-  IColorSensor& colorSensor_;
-  IBackendStorage& storage_;
-
-  State state_ = State::Uninitialized;
-  Result lastResult_ = Result::NotReady;
-  int32_t countedTotal_ = 0;
-
-  PayoutStep payoutPlan_[kMaxPayoutSteps]{};
-  uint8_t payoutStepCount_ = 0;
-  uint8_t currentStepIdx_ = 0;
-  uint8_t billsRemainingInStep_ = 0;
-
-  int32_t pendingDenomination_ = 0;
-  uint8_t pendingSlot_ = 0;
-};
-
-Bank* activeBank = nullptr;
-
-}  // namespace
-
-// Call in setup() to initialize and get the IBank pointer for Minh's UI
-IBank* initBank(IRoller& inputRoller, IRoller& outputRoller,
-                ICarousel& carousel, IColorSensor& colorSensor,
-                IBackendStorage& storage, Result* outInitResult = nullptr) {
-  static Bank instance(inputRoller, outputRoller, carousel, colorSensor,
-                       storage);
-  Result res = instance.begin();
-  if (outInitResult != nullptr) {
-    *outInitResult = res;
-  }
-  activeBank = &instance;
-  return &instance;
+  state_ = State::Homing;
+  lastResult_ = Result::NotReady;
+  return Result::Ok;
 }
 
-// Call in loop() to advance the non-blocking bank state machine
-void updateBank() {
-  if (activeBank != nullptr) {
-    activeBank->update();
+void CarouselBank::update() {
+  switch (state_) {
+    case State::NotStarted:
+    case State::Idle:
+      return;
+
+    case State::Homing:
+      if (carousel_.isBusy()) return;
+      state_ = State::Idle;
+      if (carousel_.isHomed() && carousel_.lastResult() == Result::Ok) {
+        lastResult_ = Result::Ok;
+      } else {
+        // Homing never found the switch. Payouts stay NotReady.
+        lastResult_ = carousel_.lastResult() == Result::Ok
+                          ? Result::HardwareFault
+                          : carousel_.lastResult();
+      }
+      return;
+
+    case State::Moving:
+      if (carousel_.isBusy()) return;
+      if (carousel_.lastResult() != Result::Ok) {
+        finish(carousel_.lastResult());
+        return;
+      }
+      startFeed();
+      return;
+
+    case State::Feeding: {
+      if (roller_.isBusy()) return;
+      const Result fed = roller_.lastResult();
+      if (fed != Result::Ok) {
+        // Jam, or Empty (the slot ran out even though the Ledger said
+        // otherwise). Nothing is recorded for this bill.
+        finish(fed);
+        return;
+      }
+
+      // The bill really left the slot: now it's safe to record it.
+      const Denom d = denomAt(slot_);
+      const Result recorded = ledger_.recordDispensed(d);
+      if (recorded != Result::Ok) {
+        finish(recorded);
+        return;
+      }
+      --plan_.count[slot_];
+      paidSoFar_ += valueOf(d);
+
+      if (plan_.count[slot_] > 0) {
+        startFeed();  // another bill from the same slot, no need to move
+      } else {
+        startNextSlot();
+      }
+      return;
+    }
   }
+}
+
+bool CarouselBank::canPayOut(int32_t amount) const {
+  if (amount <= 0) return false;
+  BillCounts plan;
+  return makeChange(amount, ledger_.counts(), plan) == Result::Ok;
+}
+
+Result CarouselBank::startPayOut(int32_t amount) {
+  if (isBusy()) return Result::Busy;
+  if (state_ == State::NotStarted || !carousel_.isHomed()) {
+    return Result::NotReady;
+  }
+  if (amount <= 0) return Result::InvalidArgument;
+
+  BillCounts plan;
+  const Result planned = makeChange(amount, ledger_.counts(), plan);
+  if (planned != Result::Ok) {
+    lastResult_ = planned;
+    return planned;  // InsufficientStock or CannotMakeAmount, straight away
+  }
+
+  plan_ = plan;
+  paidSoFar_ = 0;
+  slot_ = 0;
+  lastResult_ = Result::Ok;
+  startNextSlot();
+
+  // A carousel command can fail straight away (e.g. it stopped and lost its
+  // homing). Report that to the caller instead of a job that already ended.
+  if (state_ == State::Idle && lastResult_ != Result::Ok) return lastResult_;
+  return Result::Ok;
+}
+
+Result CarouselBank::startCounting() {
+  // The input roller and colour sensor were cut from the project, so the
+  // bank cannot take bills in. The menus show this as an error.
+  lastResult_ = Result::NotReady;
+  return Result::NotReady;
+}
+
+bool CarouselBank::isBusy() const {
+  return state_ == State::Homing || state_ == State::Moving ||
+         state_ == State::Feeding;
+}
+
+Result CarouselBank::lastResult() const { return lastResult_; }
+
+int32_t CarouselBank::countedTotal() const { return 0; }
+
+bool CarouselBank::isReady() const {
+  return state_ == State::Idle && carousel_.isHomed();
+}
+
+int32_t CarouselBank::paidSoFar() const { return paidSoFar_; }
+
+const Ledger& CarouselBank::ledger() const { return ledger_; }
+
+// ---------- private ----------
+
+void CarouselBank::startNextSlot() {
+  // Find the next slot (from slot_ upwards) that still has bills to pay.
+  while (slot_ < kSlotCount && plan_.count[slot_] == 0) {
+    ++slot_;
+  }
+  if (slot_ >= kSlotCount) {
+    finish(Result::Ok);  // every bill is out
+    return;
+  }
+
+  const Result moved = carousel_.moveToSlot(slot_, Station::Output);
+  if (moved != Result::Ok) {
+    finish(moved);
+    return;
+  }
+  state_ = State::Moving;
+}
+
+void CarouselBank::startFeed() {
+  const Result started = roller_.startFeedOne();
+  if (started != Result::Ok) {
+    finish(started);
+    return;
+  }
+  state_ = State::Feeding;
+}
+
+void CarouselBank::finish(Result outcome) {
+  lastResult_ = outcome;
+  plan_ = emptyCounts();
+  state_ = State::Idle;
 }
