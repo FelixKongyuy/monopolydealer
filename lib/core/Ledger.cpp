@@ -39,6 +39,7 @@ Result Ledger::recordSorted(Denom d) {
   ++counts_.count[index];
   return Result::Ok;
 }
+Ledger::Ledger() : counts_(emptyCounts()) {}  
 
 Result Ledger::recordDispensed(Denom d) {
   if (!isValidDenom(d)) {
