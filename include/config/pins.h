@@ -7,7 +7,7 @@
 // needs PWM, because all three motors are steppers.
 //
 // The input roller and input IR sensor were cut from the project. The colour
-// sensor now sits under the carousel and reads each tray's colour marker.
+// sensor now sits under the carousel and reads the colour patch under each tray.
 //
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
@@ -15,14 +15,15 @@
 //  - D10       free (Pass GO is now the * key on the keypad).
 //  - D11/D12   LCD E and RS (same pins as on the Uno).
 //  - D13       on-board LED, left free for debugging.
-//  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
+//  - D20/D21   I2C (SDA/SCL) for the TCS34725 colour sensor. NOT A4/A5
+//              like the Uno.
 //  - D22-D25   LCD data D4-D7 (on the Uno these were A0-A3).
-//  - D30-D33   output roller stepper driver (provisional).
+//  - D30-D33   lift stepper driver (rack and pinion).
 //  - D35       magnet sensor (spare: the carousel uses colour now).
-//  - D36       white LED that lights the tray marker for the colour sensor.
-//  - A0-A3     lift stepper driver (rack and pinion). Wired.
+//  - D36       free (the TCS34725 has its own LED).
+//  - A0-A3     output roller stepper driver.
 //  - A4-A11    keypad.
-//  - A12-A15   carousel stepper driver (provisional).
+//  - A12-A15   carousel stepper driver.
 //
 // Power: the three stepper drivers take + and - from their own 5V supply
 // (not the Mega's 5V pin), and that supply's - joins the Mega's GND.
@@ -54,14 +55,15 @@ constexpr uint8_t kPinKeypadCols[kKeypadCols] = {A8, A9, A10, A11};
 
 // ---------- Stepper drivers: 28BYJ-48 + ULN2003 ----------
 // Each driver's IN1-IN4 in order. The driver's LEDs A-D match IN1-IN4.
+// Same pins as sensor-tests/carousel-search, the colour search test.
 
-// Lift: rack and pinion that raises and drops. Wired.
-constexpr uint8_t kPinLiftIn1 = A0;
-constexpr uint8_t kPinLiftIn2 = A1;
-constexpr uint8_t kPinLiftIn3 = A2;
-constexpr uint8_t kPinLiftIn4 = A3;
+// Lift: rack and pinion that raises and drops.
+constexpr uint8_t kPinLiftIn1 = 30;
+constexpr uint8_t kPinLiftIn2 = 31;
+constexpr uint8_t kPinLiftIn3 = 32;
+constexpr uint8_t kPinLiftIn4 = 33;
 
-// Carousel (provisional pins). The magnet sensor module (DO -> pin,
+// Carousel. The magnet sensor module (DO -> pin,
 // + -> 5V, G -> GND) is not used: the colour sensor finds the trays.
 constexpr uint8_t kPinCarouselIn1 = A12;
 constexpr uint8_t kPinCarouselIn2 = A13;
@@ -69,16 +71,15 @@ constexpr uint8_t kPinCarouselIn3 = A14;
 constexpr uint8_t kPinCarouselIn4 = A15;
 constexpr uint8_t kPinCarouselHome = 35;
 
-// Output roller (provisional pins; pushes a bill out to the player).
-constexpr uint8_t kPinOutputRollerIn1 = 30;
-constexpr uint8_t kPinOutputRollerIn2 = 31;
-constexpr uint8_t kPinOutputRollerIn3 = 32;
-constexpr uint8_t kPinOutputRollerIn4 = 33;
+// Output roller (pushes a bill out to the player).
+constexpr uint8_t kPinOutputRollerIn1 = A0;
+constexpr uint8_t kPinOutputRollerIn2 = A1;
+constexpr uint8_t kPinOutputRollerIn3 = A2;
+constexpr uint8_t kPinOutputRollerIn4 = A3;
 
-// ---------- Colour sensor (APDS9960, I2C, under the carousel) ----------
-// SDA -> D20, SCL -> D21 (the Wire library uses these automatically).
-// VCC -> 3.3V, not 5V. The white LED: pin -> 220 ohm -> LED + ; LED - -> GND.
-constexpr uint8_t kPinTrayLed = 36;
+// ---------- Colour sensor (TCS34725, I2C, under the carousel) ----------
+// SDA -> D20, SCL -> D21 (the Wire library uses these automatically), so
+// there is no pin to set here. VIN -> 5V, GND -> GND.
 
 // ---------- Output IR bill sensor ----------
 // S -> pin, + -> 5V, - -> GND.

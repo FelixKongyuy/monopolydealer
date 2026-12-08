@@ -34,6 +34,7 @@ class FakeStepper final : public IStepper {
     remaining = 0;
     ++stops;
   }
+  void release() override { ++releases; }
   bool isBusy() const override { return remaining != 0; }
   int32_t stepsRemaining() const override { return remaining; }
 
@@ -41,38 +42,49 @@ class FakeStepper final : public IStepper {
   uint16_t lastInterval = 0;
   int32_t remaining = 0;
   int stops = 0;
+  int releases = 0;
 };
 
-// Hands out queued readings one per request. When the queue runs out it
-// keeps returning the last one.
+// Hands out queued readings one per request, ready on the next update().
+// When the queue runs out it keeps returning the last one.
 class FakeColorSensor final : public IColorSensor {
  public:
-  Result begin() override { return Result::Ok; }
+  Result begin() override { return beginResult; }
   void update() override {
     if (!pending_) return;
     pending_ = false;
+    if (requests == failOnRead) {
+      result_ = Result::HardwareFault;
+      return;
+    }
     ready_ = true;
+    result_ = Result::Ok;
     if (next_ < readings.size()) current_ = readings[next_++];
   }
   Result requestReading() override {
     if (failRequests) return Result::NotReady;
     pending_ = true;
     ready_ = false;
+    result_ = Result::Busy;
     ++requests;
     return Result::Ok;
   }
   bool readingReady() const override { return ready_; }
   ColorReading lastReading() const override { return current_; }
+  Result lastResult() const override { return result_; }
   bool billPresent() const override { return false; }
 
   std::vector<ColorReading> readings;
   int requests = 0;
   bool failRequests = false;
+  int failOnRead = 0;  // 1 = the first read fails, 0 = never
+  Result beginResult = Result::Ok;
 
  private:
   size_t next_ = 0;
   bool pending_ = false;
   bool ready_ = false;
+  Result result_ = Result::NotReady;
   ColorReading current_{0, 0, 0, 0};
 };
 
@@ -147,6 +159,14 @@ class FakeLift final : public ILift {
   Result startLower() override {
     if (busy_) return Result::Busy;
     log_ += "D ";
+    busy_ = true;
+    goingUp_ = false;
+    raised_ = false;
+    return Result::Ok;
+  }
+  Result startHomeLower() override {
+    if (busy_) return Result::Busy;
+    log_ += "H ";
     busy_ = true;
     goingUp_ = false;
     raised_ = false;

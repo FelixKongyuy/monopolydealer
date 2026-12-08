@@ -6,94 +6,95 @@ StepperCarousel::StepperCarousel(IStepper& motor, IColorSensor& sensor,
       sensor_(sensor),
       config_(config),
       state_(State::Idle),
+      sensorOk_(false),
       homed_(false),
       currentSlot_(0),
       target_(0),
-      searchedSteps_(0),
-      searchLimit_(0),
-      corrections_(0),
-      lastResult_(Result::NotReady) {}
+      lastResult_(Result::NotReady),
+      direction_(config.forward),
+      moveSteps_(0),
+      matches_(0),
+      moved_(0),
+      searchStartMs_(0),
+      fine_(false),
+      fineForward_(false),
+      fineOffset_(0),
+      fineSweeps_(0),
+      fineCooldown_(0) {}
 
 Result StepperCarousel::begin() {
   state_ = State::Idle;
   homed_ = false;
   currentSlot_ = 0;
   lastResult_ = Result::NotReady;
-  return motor_.begin();
+  const Result motor = motor_.begin();
+  sensorOk_ = sensor_.begin() == Result::Ok;
+  return motor != Result::Ok ? motor
+                             : (sensorOk_ ? Result::Ok : Result::HardwareFault);
 }
 
 void StepperCarousel::update() {
   motor_.update();
   sensor_.update();
 
-  switch (state_) {
-    case State::Idle:
-      return;
+  if (state_ == State::Idle) return;
 
-    case State::Turning:
-      if (motor_.isBusy()) return;
-      if (config_.checkColor) {
-        startReading();
-      } else {
-        currentSlot_ = target_;  // trust the step count
-        finish(Result::Ok);
-      }
-      return;
+  if (state_ == State::Moving && !motor_.isBusy()) {
+    finishMove();
+    if (state_ == State::Idle) return;  // the reading couldn't start
+  }
 
-    case State::Reading:
-      if (sensor_.readingReady()) handleReading();
-      return;
+  // Same limits as the test: checked on every pass while searching.
+  if (config_.nowMs() - searchStartMs_ >= config_.searchTimeoutMs ||
+      moved_ >= config_.maxSearchSteps) {
+    fault();
+    return;
+  }
 
-    case State::Centring:
-      if (!motor_.isBusy()) finish(Result::Ok);
-      return;
+  if (state_ == State::Waiting) {
+    if (sensor_.readingReady()) {
+      handleReading();
+    } else if (sensor_.lastResult() == Result::HardwareFault) {
+      sensorOk_ = false;
+      fault();
+    }
   }
 }
 
 Result StepperCarousel::startHoming() {
   if (isBusy()) return Result::Busy;
-  homed_ = false;
-  target_ = kAnyTray;
-  searchedSteps_ = 0;
-  // A full turn plus one slot is enough to pass every marker.
-  searchLimit_ = config_.stepsPerRev + config_.stepsPerRev / kSlotCount;
-  corrections_ = 0;
-  lastResult_ = Result::Ok;
-  if (!config_.checkColor) {
-    // No sensor: tray 0 must be lined up with the roller at power-up.
-    currentSlot_ = 0;
-    homed_ = true;
-    return Result::Ok;
-  }
-  startReading();
-  return state_ == State::Idle ? lastResult_ : Result::Ok;
+  homed_ = sensorOk_;
+  lastResult_ = sensorOk_ ? Result::Ok : Result::HardwareFault;
+  return lastResult_;
 }
 
 Result StepperCarousel::moveToSlot(uint8_t slot, Station) {
   if (isBusy()) return Result::Busy;
   if (!homed_) return Result::NotReady;
   if (slot >= kSlotCount) return Result::InvalidArgument;
+  if (!sensorOk_) {
+    homed_ = false;
+    lastResult_ = Result::HardwareFault;
+    return lastResult_;
+  }
 
   target_ = slot;
-  searchedSteps_ = 0;
-  searchLimit_ = config_.stepsPerRev / kSlotCount;  // one slot's worth
-  corrections_ = 0;
+  matches_ = 0;
+  moved_ = 0;
+  fine_ = false;
+  fineOffset_ = 0;
+  fineSweeps_ = 0;
+  fineCooldown_ = 0;
+  direction_ = config_.forward;
+  searchStartMs_ = config_.nowMs();
   lastResult_ = Result::Ok;
-
-  if (slot == currentSlot_) {
-    if (config_.checkColor) startReading();  // already there: just check
-  } else {
-    const Result started = startTurn(stepsBetween(currentSlot_, slot));
-    if (started != Result::Ok) {
-      finish(started);
-      return started;
-    }
-  }
+  startReading();  // read first: it may already be there
   return state_ == State::Idle ? lastResult_ : Result::Ok;
 }
 
 void StepperCarousel::stop() {
   motor_.stop();
+  motor_.release();
   state_ = State::Idle;
   homed_ = false;
 }
@@ -106,82 +107,105 @@ uint8_t StepperCarousel::currentSlot() const { return currentSlot_; }
 
 Result StepperCarousel::lastResult() const { return lastResult_; }
 
-int32_t StepperCarousel::stepsBetween(uint8_t from, uint8_t to) const {
-  const int32_t slotsAhead = (to + kSlotCount - from) % kSlotCount;
-  // Rounded to the nearest step, so seven moves add up to one turn.
-  return (slotsAhead * config_.stepsPerRev + kSlotCount / 2) / kSlotCount;
-}
+uint32_t StepperCarousel::searchSteps() const { return moved_; }
 
 // ---------- private ----------
 
-Result StepperCarousel::startTurn(int32_t steps) {
-  const Result started =
-      motor_.startMove(config_.direction * steps, config_.stepIntervalUs);
-  if (started == Result::Ok) state_ = State::Turning;
-  return started;
-}
-
 void StepperCarousel::startReading() {
   if (sensor_.requestReading() != Result::Ok) {
-    finish(Result::HardwareFault);
+    sensorOk_ = false;
+    fault();
     return;
   }
-  state_ = State::Reading;
+  state_ = State::Waiting;
 }
 
 void StepperCarousel::handleReading() {
-  const uint8_t tray = classify(sensor_.lastReading());
+  const ColorReading reading = sensor_.lastReading();
+  const TrayMatch found =
+      classifyTray(reading, config_.trayColors, config_.match);
 
-  if (tray == kNoTray) {
-    // Between markers: creep forward and look again.
-    if (searchedSteps_ >= searchLimit_) {
-      homed_ = false;
-      finish(Result::HardwareFault);
+  // One likely target reading starts the fine search, even if still unknown.
+  float targetDistance = 9999.0f;
+  if (usableReading(reading, config_.match)) {
+    targetDistance = distanceToTray(reading, config_.trayColors[target_]);
+  }
+  const bool isTarget = found.tray == static_cast<int8_t>(target_);
+  const bool likelyTarget =
+      isTarget || (targetDistance <= config_.nearDistance &&
+                   targetDistance <= found.best + 0.1f &&
+                   found.margin >= config_.match.minMargin);
+  if (!fine_ && !fineCooldown_ && likelyTarget) {
+    fine_ = true;
+    fineOffset_ = 0;
+    fineForward_ = false;
+    fineSweeps_ = 0;
+  }
+
+  if (isTarget) {
+    if (++matches_ >= config_.requiredMatches) {
+      currentSlot_ = target_;
+      finish(Result::Ok);  // coils stay on, holding the tray in place
       return;
     }
-    searchedSteps_ += config_.searchStepSize;
-    const Result started = startTurn(config_.searchStepSize);
-    if (started != Result::Ok) finish(started);
+    startReading();  // read again without moving
     return;
   }
 
-  const bool caughtEdge = searchedSteps_ > 0;
-  searchedSteps_ = 0;
-  currentSlot_ = tray;
-  homed_ = true;
-
-  if (target_ == kAnyTray || tray == target_) {
-    if (caughtEdge && config_.edgeToCentreSteps > 0) {
-      const Result started = motor_.startMove(
-          config_.direction * config_.edgeToCentreSteps,
-          config_.stepIntervalUs);
-      if (started != Result::Ok) {
-        finish(started);
-        return;
+  matches_ = 0;
+  if (fine_) {
+    if (!fineForward_ && fineOffset_ <= -config_.fineRange) fineForward_ = true;
+    if (fineForward_ && fineOffset_ >= config_.fineRange) {
+      if (++fineSweeps_ < config_.fineSweeps) {
+        fineForward_ = false;
+      } else {
+        fine_ = false;
+        fineCooldown_ = config_.fineCooldownSteps;
       }
-      state_ = State::Centring;
-      return;
     }
-    finish(Result::Ok);
-    return;
   }
+  direction_ = fine_ && !fineForward_ ? static_cast<int8_t>(-config_.forward)
+                                      : config_.forward;
+  startMoveSteps(fine_ ? config_.fineSteps : config_.burstSteps);
+}
 
-  // Landed on the wrong tray. We now know where we are, so aim again.
-  if (corrections_ >= config_.maxCorrections) {
-    finish(Result::HardwareFault);
+void StepperCarousel::startMoveSteps(uint8_t steps) {
+  // Never travel past the step limit, so the limit stops it at exactly
+  // maxSearchSteps like the test does.
+  const uint32_t left = config_.maxSearchSteps - moved_;
+  moveSteps_ = steps < left ? steps : static_cast<uint8_t>(left);
+  const Result started = motor_.startMove(
+      static_cast<int32_t>(direction_) * moveSteps_, config_.stepIntervalUs);
+  if (started != Result::Ok) {
+    fault();
     return;
   }
-  ++corrections_;
-  const Result started = startTurn(stepsBetween(tray, target_));
-  if (started != Result::Ok) finish(started);
+  state_ = State::Moving;
+}
+
+// Counts the move that just finished, the same way the test counts each
+// step: travel, the fine search offset, and the forward cooldown.
+void StepperCarousel::finishMove() {
+  moved_ += moveSteps_;
+  if (fine_) {
+    fineOffset_ = static_cast<int16_t>(
+        fineOffset_ + (direction_ == config_.forward ? moveSteps_ : -moveSteps_));
+  } else if (direction_ == config_.forward) {
+    fineCooldown_ = fineCooldown_ > moveSteps_
+                        ? static_cast<uint8_t>(fineCooldown_ - moveSteps_)
+                        : 0;
+  }
+  moveSteps_ = 0;
+  startReading();
+}
+
+void StepperCarousel::fault() {
+  motor_.stop();
+  motor_.release();
+  finish(Result::HardwareFault);
 }
 
 void StepperCarousel::finish(Result outcome) {
   lastResult_ = outcome;
   state_ = State::Idle;
-}
-
-uint8_t StepperCarousel::classify(const ColorReading& reading) const {
-  return classifyTray(reading, config_.trayColors, config_.maxColorDistance,
-                      config_.minClear);
 }

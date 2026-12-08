@@ -2,8 +2,8 @@
 // Run on a laptop with:  pio test -e native
 //
 // The log in each test reads:
-//   "M3" = carousel turned to tray 3, "U" = lift up, "F" = roller fed one
-//   bill, "D" = lift down.
+//   "M3" = carousel turned to tray 3, "U" = lift up, "F" = roller started
+//   (at the same time as the lift), "H" = lift driven fully down.
 
 #include <unity.h>
 
@@ -104,7 +104,7 @@ void test_payout_runs_each_bill_in_order() {
   // Forward from tray 0: $1, $5, $10, $20, then two $100s from tray 5
   // without turning in between.
   TEST_ASSERT_EQUAL_STRING(
-      "M0 U F D M1 U F D M2 U F D M3 U F D M5 U F D U F D ",
+      "M0 U F H M1 U F H M2 U F H M3 U F H M5 U F H U F H ",
       r.log.c_str());
   TEST_ASSERT_TRUE(r.bank.lastResult() == Result::Ok);
   TEST_ASSERT_EQUAL_INT32(236, r.bank.paidSoFar());
@@ -118,22 +118,37 @@ void test_payout_starts_from_the_current_tray() {
   r.bank.startPayOut(236);
   r.runUntilIdle();
   TEST_ASSERT_EQUAL_STRING(
-      "M5 U F D U F D M0 U F D M1 U F D M2 U F D M3 U F D ",
+      "M5 U F H U F H M0 U F H M1 U F H M2 U F H M3 U F H ",
       r.log.c_str());
 }
 
-void test_roller_waits_half_a_second_after_lift_is_up() {
+void test_roller_turns_while_the_lift_rises() {
   Rig r;
   r.bank.startPayOut(1);
-  r.tick(10);  // carousel arrives, lift starts up
-  r.tick(10);  // lift is up, the wait starts
-  TEST_ASSERT_EQUAL_STRING("M0 U ", r.log.c_str());
+  r.tick(10);  // carousel arrives: lift and roller start together
+  TEST_ASSERT_EQUAL_STRING("M0 U F ", r.log.c_str());
+  TEST_ASSERT_TRUE(r.lift.isBusy());
+  TEST_ASSERT_TRUE(r.roller.isBusy());
+}
 
-  r.tick(490);
-  TEST_ASSERT_EQUAL_STRING("M0 U ", r.log.c_str());  // 490 ms: not yet
+void test_retry_feeds_the_same_bill_again_without_counting_it() {
+  Rig r;
+  r.bank.startPayOut(1);
+  r.tick(10);  // lift up, roller turning
+  r.bank.retryCurrentBill();  // player saw no bill come out
+  r.runUntilIdle();
+  TEST_ASSERT_EQUAL_STRING("M0 U F H U F H ", r.log.c_str());
+  TEST_ASSERT_TRUE(r.bank.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_INT32(1, r.bank.paidSoFar());
+  TEST_ASSERT_EQUAL_UINT8(9, r.bank.ledger().count(Denom::D1));
+}
 
-  r.tick(10);
-  TEST_ASSERT_EQUAL_STRING("M0 U F ", r.log.c_str());  // 500 ms
+void test_retry_when_idle_does_nothing() {
+  Rig r;
+  r.bank.retryCurrentBill();
+  r.bank.startPayOut(1);
+  r.runUntilIdle();
+  TEST_ASSERT_EQUAL_STRING("M0 U F H ", r.log.c_str());
 }
 
 void test_jam_lowers_lift_and_records_nothing() {
@@ -141,7 +156,7 @@ void test_jam_lowers_lift_and_records_nothing() {
   r.roller.jamOnFeed = 1;
   r.bank.startPayOut(1);
   r.runUntilIdle();
-  TEST_ASSERT_EQUAL_STRING("M0 U F D ", r.log.c_str());
+  TEST_ASSERT_EQUAL_STRING("M0 U F H ", r.log.c_str());
   TEST_ASSERT_TRUE(r.bank.lastResult() == Result::Jam);
   TEST_ASSERT_EQUAL_INT32(0, r.bank.paidSoFar());
   TEST_ASSERT_EQUAL_UINT8(10, r.bank.ledger().count(Denom::D1));
@@ -171,7 +186,9 @@ int main() {
   RUN_TEST(test_payout_waits_for_homing);
   RUN_TEST(test_payout_runs_each_bill_in_order);
   RUN_TEST(test_payout_starts_from_the_current_tray);
-  RUN_TEST(test_roller_waits_half_a_second_after_lift_is_up);
+  RUN_TEST(test_roller_turns_while_the_lift_rises);
+  RUN_TEST(test_retry_feeds_the_same_bill_again_without_counting_it);
+  RUN_TEST(test_retry_when_idle_does_nothing);
   RUN_TEST(test_jam_lowers_lift_and_records_nothing);
   RUN_TEST(test_carousel_fault_stops_before_lifting);
   RUN_TEST(test_not_enough_stock_is_refused_at_once);

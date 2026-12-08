@@ -1,45 +1,53 @@
 #include "TrayColors.h"
 
-namespace {
+#include <math.h>
 
-uint16_t share(uint16_t channel, uint16_t clear) {
-  const uint32_t perMille = static_cast<uint32_t>(channel) * 1000u / clear;
-  return perMille > 0xFFFFu ? 0xFFFFu : static_cast<uint16_t>(perMille);
+bool usableReading(const ColorReading& reading,
+                   const ColorMatchSettings& settings) {
+  return reading.clear >= settings.minClear &&
+         reading.clear < settings.saturation &&
+         reading.red < settings.saturation &&
+         reading.green < settings.saturation &&
+         reading.blue < settings.saturation;
 }
 
-uint16_t difference(uint16_t a, uint16_t b) {
-  return a > b ? static_cast<uint16_t>(a - b) : static_cast<uint16_t>(b - a);
+float distanceToTray(const ColorReading& reading, const TrayColor& tray) {
+  const float c = reading.clear;
+  const float sample[3] = {1000.0f * reading.red / c,
+                           1000.0f * reading.green / c,
+                           1000.0f * reading.blue / c};
+  const float reference[3] = {tray.red, tray.green, tray.blue};
+  float sum = 0;
+  for (uint8_t j = 0; j < 3; ++j) {
+    const float delta = sample[j] - reference[j];
+    sum += delta * delta;
+  }
+  return sqrtf(sum);
 }
 
-}  // namespace
+TrayMatch classifyTray(const ColorReading& reading,
+                       const TrayColor* references,
+                       const ColorMatchSettings& settings) {
+  TrayMatch match{kUnknownTray, 9999.0f, 0};
+  if (references == nullptr || !usableReading(reading, settings)) {
+    return match;
+  }
 
-TrayColor normaliseColor(const ColorReading& reading) {
-  if (reading.clear == 0) return TrayColor{0, 0, 0};
-  return TrayColor{share(reading.red, reading.clear),
-                   share(reading.green, reading.clear),
-                   share(reading.blue, reading.clear)};
-}
-
-uint16_t colorDistance(const TrayColor& a, const TrayColor& b) {
-  const uint32_t sum = static_cast<uint32_t>(difference(a.red, b.red)) +
-                       difference(a.green, b.green) +
-                       difference(a.blue, b.blue);
-  return sum > 0xFFFFu ? 0xFFFFu : static_cast<uint16_t>(sum);
-}
-
-uint8_t classifyTray(const ColorReading& reading, const TrayColor* references,
-                     uint16_t maxDistance, uint16_t minClear) {
-  if (references == nullptr || reading.clear < minClear) return kNoTray;
-
-  const TrayColor color = normaliseColor(reading);
-  uint8_t best = kNoTray;
-  uint16_t bestDistance = 0xFFFF;
-  for (uint8_t tray = 0; tray < kSlotCount; ++tray) {
-    const uint16_t distance = colorDistance(color, references[tray]);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = tray;
+  float second = 9999.0f;
+  int8_t winner = kUnknownTray;
+  for (uint8_t i = 0; i < kSlotCount; ++i) {
+    const float distance = distanceToTray(reading, references[i]);
+    if (distance < match.best) {
+      second = match.best;
+      match.best = distance;
+      winner = static_cast<int8_t>(i);
+    } else if (distance < second) {
+      second = distance;
     }
   }
-  return bestDistance <= maxDistance ? best : kNoTray;
+  match.margin = second - match.best;
+  if (match.best <= settings.maxDistance && match.margin >= settings.minMargin) {
+    match.tray = winner;
+  }
+  return match;
 }

@@ -14,6 +14,7 @@
 //    a move is already running and InvalidArgument if stepIntervalUs is 0.
 //    steps == 0 is Ok and finishes straight away.
 //  - isBusy() is true until every step is done. stop() ends a move at once.
+//  - release() turns every coil off, so the motor no longer holds.
 
 #pragma once
 
@@ -28,6 +29,7 @@ class IStepper {
 
   virtual Result startMove(int32_t steps, uint16_t stepIntervalUs) = 0;
   virtual void stop() = 0;
+  virtual void release() = 0;
 
   virtual bool isBusy() const = 0;
   virtual int32_t stepsRemaining() const = 0;

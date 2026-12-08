@@ -1,28 +1,30 @@
-// StepperCarousel.h - ICarousel for the carousel stepper, checked by colour.
+// StepperCarousel.h - ICarousel that finds each tray by its colour.
 // Owner: Milo.
 //
-// Dead reckoning alone drifts (4096 steps does not land in exactly the same
-// place every turn), so every move is checked against the colour marker
-// under the tray:
-//  1. Turn the default amount: (slots ahead) x stepsPerRev / 7.
-//  2. Read the colour under the tray and look it up (classifyTray).
-//     - The right tray: done.
-//     - A different tray: now we know where we really are, so turn the
-//       default amount again from there.
-//     - No tray (between markers): turn a small search step and read again,
-//       up to one slot's worth of steps. A tray found this way was caught at
-//       its edge, so turn edgeToCentreSteps more to centre it.
-//  3. Too many corrections, or nothing found: stop with HardwareFault.
+// Step counts alone drift (4096 steps does not land in exactly the same
+// place every turn), so moveToSlot() searches for the tray's colour patch
+// instead, using the search from sensor-tests/carousel-search unchanged:
+//  1. Read the colour with the carousel still. A reading is only taken
+//     freshMs after the motor stops (inside the colour sensor driver).
+//  2. The target tray: count a match and read again without moving. After
+//     requiredMatches in a row, stop with the coils holding. Done.
+//  3. Anything else: turn burstSteps forward and read again.
+//  4. Fine search: the first reading that is the target, or close to it
+//     (within nearDistance, no further than the best tray + 0.1, and a clear
+//     margin), switches to fineSteps moves. It first works backward until
+//     fineRange steps behind where it was first seen, then forward until
+//     fineRange steps past it, fineSweeps times. If it still hasn't matched
+//     3 in a row, it goes back to forward bursts and won't switch to fine
+//     again for the next fineCooldownSteps forward steps.
+//  5. Over searchTimeoutMs, or over maxSearchSteps of travel: the coils are
+//     released and the move ends with HardwareFault.
 //
-// Homing works the same way: read the colour, searching forward until any
-// tray is recognised. No home switch is needed.
+// It stops on the colour patch, which is not yet a calibrated dispensing
+// position.
 //
-// With checkColor off (before the markers are measured), the colour sensor
-// is never used: homing assumes tray 0 is in position at power-up, and each
-// move trusts the step count.
-//
-// The carousel only ever turns one way, so gear slack is always taken up on
-// the same side. Station is ignored: there is only the output roller now.
+// Homing only checks that the colour sensor answered: the search finds any
+// tray from wherever the carousel is, so no home position is needed.
+// Station is ignored: there is only the output roller now.
 //
 // Plain C++ only, so the laptop tests can run it with fakes. update() also
 // updates its motor and its colour sensor.
@@ -38,18 +40,23 @@
 #include "TrayColors.h"
 
 struct CarouselConfig {
-  int32_t stepsPerRev;        // steps for one full turn
   uint16_t stepIntervalUs;    // time between steps
-  int8_t direction;           // +1 or -1: the one way the carousel turns
-  int32_t searchStepSize;     // small turn while looking for a marker
-  int32_t edgeToCentreSteps;  // extra turn after catching a marker's edge
-  uint8_t maxCorrections;     // re-aims allowed before giving up
-  bool checkColor;            // false = trust step counts, no colour sensor
+  int8_t forward;             // +1 or -1: the carousel's forward direction
+  uint8_t burstSteps;         // move between readings while searching
+  uint8_t fineSteps;          // move between readings near the target
+  int16_t fineRange;          // fine search reach either side of first sighting
+  uint8_t fineSweeps;         // back-and-forth sweeps before giving up on fine
+  uint8_t fineCooldownSteps;  // forward steps before fine search may restart
+  uint8_t requiredMatches;    // readings in a row that must say the target
+  float nearDistance;         // close enough to the target to slow down
+  uint32_t searchTimeoutMs;   // longest one search may take
+  uint32_t maxSearchSteps;    // most steps one search may travel
 
-  // Colour of the marker under each tray, and how to match them.
+  // Colour of the patch under each tray, and how to match them.
   const TrayColor* trayColors;  // kSlotCount entries, tray 0 first
-  uint16_t maxColorDistance;
-  uint16_t minClear;
+  ColorMatchSettings match;
+
+  uint32_t (*nowMs)();  // the clock (millis() on the Arduino)
 };
 
 class StepperCarousel final : public ICarousel {
@@ -69,35 +76,43 @@ class StepperCarousel final : public ICarousel {
   uint8_t currentSlot() const override;
   Result lastResult() const override;
 
-  // Steps the default move takes to get from one slot to another.
-  int32_t stepsBetween(uint8_t from, uint8_t to) const;
+  // Steps travelled by the last search.
+  uint32_t searchSteps() const;
 
  private:
   enum class State : uint8_t {
-    Idle,       // not moving (homed or not)
-    Turning,    // a default move or a search step is running
-    Reading,    // waiting for the colour sensor
-    Centring,   // final small turn after catching a marker's edge
+    Idle,     // not searching
+    Waiting,  // carousel still, waiting for a colour reading
+    Moving,   // a burst or fine move is running
   };
 
-  static constexpr uint8_t kAnyTray = 0xFE;  // homing target
-
-  Result startTurn(int32_t steps);
   void startReading();
   void handleReading();
+  void startMoveSteps(uint8_t steps);
+  void finishMove();
+  void fault();
   void finish(Result outcome);
-  uint8_t classify(const ColorReading& reading) const;
 
   IStepper& motor_;
   IColorSensor& sensor_;
   CarouselConfig config_;
 
   State state_;
+  bool sensorOk_;
   bool homed_;
   uint8_t currentSlot_;
-  uint8_t target_;          // slot being moved to, or kAnyTray when homing
-  int32_t searchedSteps_;   // search steps since the last marker
-  int32_t searchLimit_;
-  uint8_t corrections_;
+  uint8_t target_;
   Result lastResult_;
+
+  // Search state, named as in the test sketch.
+  int8_t direction_;     // +forward or -forward for the move running now
+  uint8_t moveSteps_;    // steps in the move running now
+  uint8_t matches_;
+  uint32_t moved_;
+  uint32_t searchStartMs_;
+  bool fine_;
+  bool fineForward_;
+  int16_t fineOffset_;
+  uint8_t fineSweeps_;
+  uint8_t fineCooldown_;
 };

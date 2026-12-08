@@ -16,6 +16,7 @@
 //    Returns InsufficientStock / CannotMakeAmount straight away if it can't.
 //  - startCounting() takes in the player's bills one by one, sorts them and
 //    adds up their value. countedTotal() is that value once the job ends.
+//  - retryCurrentBill() asks for the bill in progress to be fed again.
 //  - Money is whole dollars in int32_t.
 
 #pragma once
@@ -34,6 +35,10 @@ class IBank {
   virtual bool isBusy() const = 0;
   virtual Result lastResult() const = 0;
   virtual int32_t countedTotal() const = 0;
+
+  // The player saw the current bill fail to come out. The bank feeds that
+  // bill again instead of counting it. Does nothing if no bill is running.
+  virtual void retryCurrentBill() {}
 
  protected:
   ~IBank() = default;

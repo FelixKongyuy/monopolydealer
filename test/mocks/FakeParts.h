@@ -90,6 +90,8 @@ class FakeBank final : public IBank {
   bool isBusy() const override { return busy; }
   Result lastResult() const override { return result; }
   int32_t countedTotal() const override { return counted; }
+  void retryCurrentBill() override { ++retryCount; }
+  int retryCount = 0;
 
   void finish(Result outcome = Result::Ok) {
     result = outcome;

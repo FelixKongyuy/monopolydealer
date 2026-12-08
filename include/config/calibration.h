@@ -19,38 +19,48 @@ constexpr uint16_t kLiftStepIntervalUs = 5000;
 constexpr int8_t kLiftRaiseDirection = -1;  // measured: +1 lowered it
 
 // ---------- Carousel ----------
-// Measured: 4096 steps per turn at 1 ms per step. Each tray is a seventh of
-// a turn (about 585 steps); the colour check corrects any drift.
-constexpr int32_t kCarouselStepsPerRev = 4096;
-constexpr uint16_t kCarouselStepIntervalUs = 1000;
-constexpr int8_t kCarouselDirection = 1;  // the one way it turns
-constexpr int32_t kCarouselSearchSteps = 32;  // creep size between markers
-constexpr int32_t kCarouselEdgeToCentreSteps = 0;  // tune once mounted
-constexpr uint8_t kCarouselMaxCorrections = 3;
-// false until the tray colours below are measured: the carousel then trusts
-// its step counts, and tray 0 ($1) must face the roller at power-up.
-constexpr bool kCarouselCheckColor = false;
+// Every value below comes from sensor-tests/carousel-search, the colour
+// search test that works on the real carousel. Don't change one here
+// without re-running that test.
+constexpr uint16_t kCarouselStepIntervalUs = 1000;  // STEP_US
+constexpr int8_t kCarouselForward = 1;  // FORWARD; -1 if it turns backward
+constexpr uint8_t kCarouselBurstSteps = 24;          // user-tested burst size
+constexpr uint8_t kCarouselFineSteps = 4;
+constexpr int16_t kCarouselFineRange = 24;  // steps either side of first sighting
+constexpr uint8_t kCarouselFineSweeps = 2;
+constexpr uint8_t kCarouselFineCooldownSteps = 48;
+constexpr uint8_t kCarouselRequiredMatches = 3;
+constexpr float kCarouselNearDistance = 25.0f;  // slow down sooner
+constexpr uint32_t kCarouselSearchTimeoutMs = 180000;
+constexpr uint32_t kCarouselMaxSearchSteps = 8192;  // travel limit
 
 // ---------- Output roller ----------
 // Measured: 7500 steps at 2 ms pushes out one full bill.
 constexpr int32_t kRollerFeedSteps = 7500;
 constexpr uint16_t kRollerStepIntervalUs = 2000;
-constexpr int8_t kRollerFeedDirection = 1;  // flip to -1 if it pulls in
+constexpr int8_t kRollerFeedDirection = 1;  // measured: -1 turned it backward
 
-// ---------- Tray colour markers ----------
-// PLACEHOLDERS. Run sensor-tests/tray-colors with each tray over the sensor
-// and paste the numbers it prints. Tray n holds Denom n:
+// ---------- Tray colours (TCS34725, 50 ms, gain 1x) ----------
+// More than two 50 ms integrations after the carousel stops, so no reading
+// includes light from while it was moving.
+constexpr uint16_t kColorFreshMs = 110;
+
+// Mean of three readings per bill, as 1000 x RGB / clear. $5 and $20 were
+// updated from later READ measurements at 50 ms. Tray n holds Denom n:
 // $1, $5, $10, $20, $50, $100, $500.
 constexpr TrayColor kTrayColors[kSlotCount] = {
-    {400, 300, 300},  // tray 0: $1
-    {250, 400, 350},  // tray 1: $5
-    {250, 300, 450},  // tray 2: $10
-    {300, 450, 250},  // tray 3: $20
-    {350, 350, 300},  // tray 4: $50
-    {450, 350, 200},  // tray 5: $100
-    {300, 300, 400},  // tray 6: $500
+    {356.510f, 354.841f, 246.148f},  // tray 0: $1
+    {424.460f, 312.518f, 223.309f},  // tray 1: $5
+    {306.763f, 375.433f, 277.343f},  // tray 2: $10
+    {366.068f, 368.575f, 221.479f},  // tray 3: $20
+    {347.133f, 333.696f, 284.171f},  // tray 4: $50
+    {427.695f, 336.165f, 197.813f},  // tray 5: $100
+    {494.483f, 312.229f, 150.461f},  // tray 6: $500
 };
-// How far a reading may be from a tray's colour and still count as it.
-constexpr uint16_t kTrayColorMaxDistance = 60;
-// Darker than this (raw clear) means no marker is under the sensor.
-constexpr uint16_t kTrayColorMinClear = 20;
+
+constexpr ColorMatchSettings kTrayColorMatch = {
+    250,     // MIN_CLEAR: measured gap ~163, black ~58 at this exposure
+    21000,   // SATURATION: conservative limit for 21 integration cycles
+    15.0f,   // MAX_DISTANCE (provisional)
+    6.0f,    // MIN_MARGIN
+};

@@ -145,7 +145,7 @@ void test_pay_500_for_264_gives_236_change() {
   r.tick(10);
   TEST_ASSERT_EQUAL_INT32(236, r.bank.lastPayOut);
   TEST_ASSERT_EQUAL_STRING("Dispensing...", r.line(0));
-  TEST_ASSERT_EQUAL_STRING("", r.line(1));
+  TEST_ASSERT_EQUAL_STRING("#=Retry a bill", r.line(1));
 
   r.bank.finish();
   r.tick(10);
@@ -225,6 +225,23 @@ void test_star_while_typing_deletes_instead_of_pass_go() {
   TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);
 }
 
+void test_hash_during_payout_asks_for_a_retry() {
+  Rig r;
+  r.type("A50##");
+  TEST_ASSERT_EQUAL_INT(1, r.bank.payOutCount);
+  r.press('#');
+  TEST_ASSERT_EQUAL_INT(1, r.bank.retryCount);
+  TEST_ASSERT_EQUAL_STRING("Retrying bill...", r.line(1));
+  TEST_ASSERT_EQUAL_INT(1, r.bank.payOutCount);  // not a second payout
+}
+
+void test_hash_while_counting_does_not_retry() {
+  Rig r;
+  r.type("C264##");
+  r.press('#');
+  TEST_ASSERT_EQUAL_INT(0, r.bank.retryCount);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_starts_on_menu_after_splash);
@@ -243,5 +260,7 @@ int main() {
   RUN_TEST(test_pass_go_cancel_returns_to_menu);
   RUN_TEST(test_pass_go_refused_if_bank_cannot_pay);
   RUN_TEST(test_star_while_typing_deletes_instead_of_pass_go);
+  RUN_TEST(test_hash_during_payout_asks_for_a_retry);
+  RUN_TEST(test_hash_while_counting_does_not_retry);
   return UNITY_END();
 }

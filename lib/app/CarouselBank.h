@@ -10,12 +10,14 @@
 //     it turns), find the next tray with bills to pay, and turn to it. The
 //     carousel checks the tray's colour marker when it gets there.
 //  3. For each bill from that tray:
-//       raise the lift (pushes the roller wheel onto the bill)
-//       wait kSettleMs (half a second)
-//       run the output roller for one bill
-//       lower the lift
-//  4. A bill is taken off the Ledger only after the roller reports Ok, so the
-//     Ledger always matches what is physically in the trays.
+//       raise the lift and run the output roller at the same time, so the
+//       wheel is already turning when it reaches the bill
+//       wait for both to finish
+//       lower the lift fully (startHomeLower), resetting its position
+//  4. A bill is taken off the Ledger only after the lift is back down. If
+//     the player pressed retry (retryCurrentBill) during that bill, it is
+//     not counted and the same bill is fed again. There is no bill sensor,
+//     so the player is the one who sees a failed bill.
 //  5. Repeat from step 2 until every bill is out.
 //  6. Any error (a jam, a carousel fault) stops the payout at once. If the
 //     lift is up it is lowered first. lastResult() holds the error and
@@ -48,9 +50,6 @@
 
 class CarouselBank final : public IBank {
  public:
-  // Wait after the lift is up before the roller starts.
-  static constexpr uint32_t kSettleMs = 500;
-
   CarouselBank(ICarousel& carousel, ILift& lift, IRoller& outputRoller);
 
   // Loads the starting stock into the Ledger and starts homing the carousel.
@@ -69,6 +68,7 @@ class CarouselBank final : public IBank {
   bool isBusy() const override;
   Result lastResult() const override;
   int32_t countedTotal() const override;
+  void retryCurrentBill() override;
 
   // ---------- Extras for main.cpp, the UI and the tests ----------
   bool isReady() const;  // homed and idle, so a payout can start
@@ -81,15 +81,13 @@ class CarouselBank final : public IBank {
     Homing,      // waiting for the carousel to find out where it is
     Idle,        // ready (or homing failed: see lastResult_)
     Moving,      // turning to slot_
-    Raising,     // lift going up onto the bill
-    Settling,    // waiting kSettleMs before the roller starts
-    Feeding,     // the roller is pushing out one bill from slot_
-    Lowering,    // lift going down after a bill
+    Feeding,     // lift rising and roller turning, one bill from slot_
+    Lowering,    // lift going fully down after a bill
     Parking,     // lowering the lift after an error, then Idle
   };
 
   void startNextSlot();  // move on to the next tray in plan_, or finish
-  void startRaise();
+  void startBill();  // raise the lift and start the roller together
   void finish(Result outcome);
 
   ICarousel& carousel_;
@@ -103,5 +101,5 @@ class CarouselBank final : public IBank {
   uint8_t slot_;      // the tray being paid out from
   int32_t paidSoFar_;
   uint32_t nowMs_;
-  uint32_t settleStartMs_;
+  bool retry_;  // feed the current bill again instead of counting it
 };
