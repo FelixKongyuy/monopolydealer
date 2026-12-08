@@ -12,10 +12,10 @@
 #include "TrayColors.h"
 
 // ---------- Lift (rack and pinion) ----------
-// Measured: 1650 steps raises the wheel onto the bill. 3.5 ms per step
+// Measured: 1650 steps raises the wheel onto the bill. 5 ms per step
 // (slower than the 2 ms first tried) gives more torque so it slips less.
 constexpr int32_t kLiftRaiseSteps = 1650;
-constexpr uint16_t kLiftStepIntervalUs = 3500;
+constexpr uint16_t kLiftStepIntervalUs = 5000;
 constexpr int8_t kLiftRaiseDirection = -1;  // measured: +1 lowered it
 
 // ---------- Carousel ----------
