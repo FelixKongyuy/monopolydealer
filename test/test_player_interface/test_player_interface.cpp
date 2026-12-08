@@ -15,9 +15,8 @@ using Screen = PlayerInterface::Screen;
 struct Rig {
   FakeKeypad keypad;
   FakeDisplay display;
-  FakeButton button;
   FakeBank bank;
-  PlayerInterface ui{keypad, display, button, bank};
+  PlayerInterface ui{keypad, display, bank};
   uint32_t now = 0;
 
   Rig() {
@@ -51,7 +50,7 @@ void test_starts_on_menu_after_splash() {
   Rig r;
   TEST_ASSERT_TRUE(r.ui.screen() == Screen::Menu);
   TEST_ASSERT_EQUAL_STRING("A:Withdraw B:Dep", r.line(0));
-  TEST_ASSERT_EQUAL_STRING("C:Pay  GO=$200", r.line(1));
+  TEST_ASSERT_EQUAL_STRING("C:Pay  *=GO $200", r.line(1));
 }
 
 void test_typing_ignores_leading_zero_caps_digits_and_deletes() {
@@ -186,10 +185,15 @@ void test_pay_with_no_bills_counted() {
   TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);
 }
 
-void test_pass_go_from_menu_pays_200() {
+void test_pass_go_asks_to_confirm_then_pays_200() {
   Rig r;
-  r.button.press();
-  r.tick(10);
+  r.press('*');
+  TEST_ASSERT_TRUE(r.ui.screen() == Screen::Confirm);
+  TEST_ASSERT_EQUAL_STRING("Pass GO $200?", r.line(0));
+  TEST_ASSERT_EQUAL_STRING("#=Yes  D=No", r.line(1));
+  TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);  // nothing until confirmed
+
+  r.press('#');
   TEST_ASSERT_EQUAL_INT32(200, r.bank.lastPayOut);
   TEST_ASSERT_EQUAL_STRING("PASS GO!", r.line(0));
 
@@ -198,17 +202,26 @@ void test_pass_go_from_menu_pays_200() {
   TEST_ASSERT_EQUAL_STRING("Take your $200", r.line(1));
 }
 
-void test_pass_go_ignored_while_typing() {
+void test_pass_go_cancel_returns_to_menu() {
   Rig r;
-  r.press('A');
-  r.button.press();
-  r.tick(10);
+  r.type("*D");
+  TEST_ASSERT_TRUE(r.ui.screen() == Screen::Menu);
   TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);
-  TEST_ASSERT_TRUE(r.ui.screen() == Screen::Typing);
+}
 
-  // The press was dropped, so going back to the menu doesn't pay out late.
-  r.press('D');
-  r.tick(10);
+void test_pass_go_refused_if_bank_cannot_pay() {
+  Rig r;
+  r.bank.stock = 100;
+  r.type("*#");
+  TEST_ASSERT_EQUAL_STRING("Not enough bills", r.line(0));
+  TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);
+}
+
+void test_star_while_typing_deletes_instead_of_pass_go() {
+  Rig r;
+  r.type("A12*");
+  TEST_ASSERT_TRUE(r.ui.screen() == Screen::Typing);
+  TEST_ASSERT_EQUAL_STRING("Withdraw $1", r.line(0));
   TEST_ASSERT_EQUAL_INT(0, r.bank.payOutCount);
 }
 
@@ -226,7 +239,9 @@ int main() {
   RUN_TEST(test_pay_exact_gives_no_change);
   RUN_TEST(test_pay_short_returns_the_bills);
   RUN_TEST(test_pay_with_no_bills_counted);
-  RUN_TEST(test_pass_go_from_menu_pays_200);
-  RUN_TEST(test_pass_go_ignored_while_typing);
+  RUN_TEST(test_pass_go_asks_to_confirm_then_pays_200);
+  RUN_TEST(test_pass_go_cancel_returns_to_menu);
+  RUN_TEST(test_pass_go_refused_if_bank_cannot_pay);
+  RUN_TEST(test_star_while_typing_deletes_instead_of_pass_go);
   return UNITY_END();
 }

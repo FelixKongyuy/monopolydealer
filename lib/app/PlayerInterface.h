@@ -1,14 +1,14 @@
 // PlayerInterface.h - the menus players use on the LCD and keypad.
 // Owner: Minh. Based on Minh's player_interface sketch.
 //
-// Plain C++ only (no Arduino.h): it talks to the hardware through IKeypad,
-// IDisplay and IButton and to the backend through IBank, so it runs in the
-// laptop unit tests with fake parts.
+// Plain C++ only (no Arduino.h): it talks to the hardware through IKeypad
+// and IDisplay and to the backend through IBank, so it runs in the laptop
+// unit tests with fake parts.
 //
 // Keys:
 //   A = withdraw   B = deposit   C = pay and get change
 //   0-9 = type amount   * = delete digit   # = enter / yes   D = back / cancel
-//   Pass GO button = collect $200 (main menu only)
+//   * on the main menu = Pass GO: asks "Pass GO $200?", # pays, D cancels
 //
 // Nothing blocks. Messages that used to delay() now stay on screen until
 // their time is up, and bank jobs run while update() keeps being called.
@@ -18,7 +18,6 @@
 #include <stdint.h>
 
 #include "IBank.h"
-#include "IButton.h"
 #include "IDisplay.h"
 #include "IKeypad.h"
 
@@ -41,8 +40,7 @@ class PlayerInterface {
   static constexpr uint32_t kDoneMs = 2500;
   static constexpr uint32_t kErrorMs = 3000;
 
-  PlayerInterface(IKeypad& keypad, IDisplay& display, IButton& passGo,
-                  IBank& bank);
+  PlayerInterface(IKeypad& keypad, IDisplay& display, IBank& bank);
 
   // Call once in setup(), after every part's begin().
   void begin(uint32_t nowMs);
@@ -54,7 +52,7 @@ class PlayerInterface {
   int32_t amount() const { return amount_; }
 
  private:
-  enum class Mode : uint8_t { Withdraw, Pay };
+  enum class Mode : uint8_t { Withdraw, Pay, PassGo };
 
   enum class Job : uint8_t {
     None,
@@ -88,7 +86,6 @@ class PlayerInterface {
 
   IKeypad& keypad_;
   IDisplay& display_;
-  IButton& passGo_;
   IBank& bank_;
 
   Screen screen_ = Screen::Menu;

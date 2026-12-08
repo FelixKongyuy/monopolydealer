@@ -1,5 +1,5 @@
-// IColorSensor.h - reads the colour of the bill under the sensor.
-// Owner: Osy. Planned implementation: Apds9960Sensor.
+// IColorSensor.h - reads the colour marker under the carousel tray that is
+// in position. Owner: Osy. Implementation: Apds9960ColorSensor.
 //
 // FROZEN v1 (2026-11-15). Change only through a pull request reviewed by
 // Felix and by the owner of every module that uses it.
@@ -11,9 +11,10 @@
 //  - requestReading() turns the fixed LED on and starts one colour
 //    measurement. Returns Busy if one is already running.
 //  - readingReady() becomes true when the measurement is done; lastReading()
-//    then returns it. Turning raw readings into a Denom is BillClassifier's
-//    job, not this class's.
-//  - billPresent() is true while a bill sits over the sensor (proximity).
+//    then returns it. Turning a reading into a tray is classifyTray()'s job
+//    (TrayColors.h), not this class's.
+//  - billPresent() was for the cut input side. Implementations may return
+//    false.
 
 #pragma once
 

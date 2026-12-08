@@ -1,12 +1,11 @@
 // IRoller.h - moves exactly one bill per command.
-// Owner: Milo. Planned implementation: DcRoller.
+// Owner: Milo. Implementation: StepperRoller.
 //
 // FROZEN v1 (2026-11-15). Change only through a pull request reviewed by
 // Felix and by the owner of every module that uses it.
 //
-// Two instances exist:
-//  - input roller:  bin -> past the colour sensor -> carousel slot
-//  - output roller: carousel slot -> dispensing tray
+// One instance: the output roller (carousel tray -> player). The input
+// roller was cut; players put their bills in the trays by hand.
 //
 // Contract:
 //  - begin() once in setup(). update() every loop(); never blocks.

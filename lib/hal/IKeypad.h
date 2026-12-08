@@ -10,8 +10,9 @@
 //  - getKey() returns each key press exactly once, already debounced, or
 //    kNoKey when there is no new press.
 //  - Keys: '0'-'9', 'A'-'D', '*', '#'.
-//    UI convention (PlayerInterface): '#' = enter / yes, '*' = delete digit,
-//    'D' = back / cancel, 'A' / 'B' / 'C' = withdraw / deposit / pay.
+//    UI convention (PlayerInterface): '#' = enter / yes, '*' = delete digit
+//    (Pass GO on the main menu), 'D' = back / cancel, 'A' / 'B' / 'C' =
+//    withdraw / deposit / pay.
 
 #pragma once
 
