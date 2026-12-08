@@ -36,6 +36,13 @@ void PlayerInterface::update(uint32_t nowMs) {
       if (key != kNoKey) handleConfirmKey(key);
       break;
     case Screen::Busy:
+      // No bill sensor: the player presses # if a bill didn't come out,
+      // and the bank feeds that bill again.
+      if (key == '#' && (job_ == Job::Withdraw || job_ == Job::PassGo ||
+                         job_ == Job::PayChange)) {
+        bank_.retryCurrentBill();
+        display_.showLine(1, "Retrying bill...");
+      }
       if (!bank_.isBusy()) finishJob();
       break;
     case Screen::Message:
@@ -107,7 +114,7 @@ void PlayerInterface::handleConfirmKey(char key) {
     if (mode_ == Mode::PassGo) {
       startPayOut(amount_, "PASS GO!", "Collect $200", Job::PassGo);
     } else {
-      startPayOut(amount_, "Dispensing...", "", Job::Withdraw);
+      startPayOut(amount_, "Dispensing...", "#=Retry a bill", Job::Withdraw);
     }
   } else if (key == 'D') {
     if (mode_ == Mode::PassGo) {
@@ -230,7 +237,8 @@ void PlayerInterface::finishJob() {
       } else if (paid == amount_) {
         showMessage("Paid exactly!", "No change", kNoticeMs, Screen::Menu);
       } else {
-        startPayOut(paid - amount_, "Dispensing...", "", Job::PayChange);
+        startPayOut(paid - amount_, "Dispensing...", "#=Retry a bill",
+                    Job::PayChange);
       }
       break;
     }

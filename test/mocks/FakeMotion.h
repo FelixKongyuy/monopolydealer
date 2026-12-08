@@ -164,6 +164,14 @@ class FakeLift final : public ILift {
     raised_ = false;
     return Result::Ok;
   }
+  Result startHomeLower() override {
+    if (busy_) return Result::Busy;
+    log_ += "H ";
+    busy_ = true;
+    goingUp_ = false;
+    raised_ = false;
+    return Result::Ok;
+  }
   void stop() override { busy_ = false; }
   bool isBusy() const override { return busy_; }
   bool isRaised() const override { return raised_ && !busy_; }

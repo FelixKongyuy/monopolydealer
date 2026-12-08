@@ -32,7 +32,7 @@ class StepperLift final : public ILift {
   // full raiseSteps downward. If it is already down, the motor pushes
   // against the bottom for the length of the move, which the 28BYJ-48
   // handles by skipping steps. Clears a lost position.
-  Result startHomeLower();
+  Result startHomeLower() override;
 
   bool isBusy() const override;
   bool isRaised() const override;

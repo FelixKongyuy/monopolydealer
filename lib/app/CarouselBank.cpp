@@ -17,7 +17,7 @@ CarouselBank::CarouselBank(ICarousel& carousel, ILift& lift,
       slot_(0),
       paidSoFar_(0),
       nowMs_(0),
-      settleStartMs_(0) {}
+      retry_(false) {}
 
 Result CarouselBank::begin(const BillCounts& startStock) {
   const Result stock = ledger_.setCounts(startStock);
@@ -68,41 +68,38 @@ void CarouselBank::update(uint32_t nowMs) {
         finish(carousel_.lastResult());
         return;
       }
-      startRaise();
+      startBill();
       return;
 
-    case State::Raising:
+    case State::Feeding: {
+      if (lift_.isBusy() || roller_.isBusy()) return;
+      Result failed = lift_.lastResult();
+      if (failed == Result::Ok) failed = roller_.lastResult();
+      if (failed != Result::Ok) {
+        finish(failed);
+        return;
+      }
+      const Result lowering = lift_.startHomeLower();
+      if (lowering != Result::Ok) {
+        finish(lowering);
+        return;
+      }
+      state_ = State::Lowering;
+      return;
+    }
+
+    case State::Lowering: {
       if (lift_.isBusy()) return;
       if (lift_.lastResult() != Result::Ok) {
         finish(lift_.lastResult());
         return;
       }
-      settleStartMs_ = nowMs_;
-      state_ = State::Settling;
-      return;
-
-    case State::Settling: {
-      if (nowMs_ - settleStartMs_ < kSettleMs) return;
-      const Result started = roller_.startFeedOne();
-      if (started != Result::Ok) {
-        finish(started);
-        return;
-      }
-      state_ = State::Feeding;
-      return;
-    }
-
-    case State::Feeding: {
-      if (roller_.isBusy()) return;
-      const Result fed = roller_.lastResult();
-      if (fed != Result::Ok) {
-        // Jam, or Empty (the tray ran out even though the Ledger said
-        // otherwise). Nothing is recorded for this bill.
-        finish(fed);
+      if (retry_) {
+        retry_ = false;
+        startBill();  // the bill didn't come out: same bill again
         return;
       }
 
-      // The bill really left the tray: now it's safe to record it.
       const Denom d = denomAt(slot_);
       const Result recorded = ledger_.recordDispensed(d);
       if (recorded != Result::Ok) {
@@ -112,27 +109,13 @@ void CarouselBank::update(uint32_t nowMs) {
       --plan_.count[slot_];
       paidSoFar_ += valueOf(d);
 
-      const Result lowering = lift_.startLower();
-      if (lowering != Result::Ok) {
-        finish(lowering);
-        return;
-      }
-      state_ = State::Lowering;
-      return;
-    }
-
-    case State::Lowering:
-      if (lift_.isBusy()) return;
-      if (lift_.lastResult() != Result::Ok) {
-        finish(lift_.lastResult());
-        return;
-      }
       if (plan_.count[slot_] > 0) {
-        startRaise();  // another bill from the same tray, no need to turn
+        startBill();  // another bill from the same tray, no need to turn
       } else {
         startNextSlot();
       }
       return;
+    }
 
     case State::Parking:
       if (lift_.isBusy()) return;
@@ -217,22 +200,36 @@ void CarouselBank::startNextSlot() {
   finish(Result::Ok);  // every bill is out
 }
 
-void CarouselBank::startRaise() {
+void CarouselBank::startBill() {
+  retry_ = false;
   const Result raised = lift_.startRaise();
   if (raised != Result::Ok) {
     finish(raised);
     return;
   }
-  state_ = State::Raising;
+  state_ = State::Feeding;  // set first so finish() parks the lift
+  const Result fed = roller_.startFeedOne();
+  if (fed != Result::Ok) finish(fed);
+}
+
+void CarouselBank::retryCurrentBill() {
+  if (state_ == State::Feeding || state_ == State::Lowering) retry_ = true;
 }
 
 void CarouselBank::finish(Result outcome) {
   lastResult_ = outcome;
   plan_ = emptyCounts();
+  retry_ = false;
   // Never leave the wheel pressed on a tray: the carousel can't turn safely.
-  if (lift_.isRaised() && lift_.startLower() == Result::Ok) {
-    state_ = State::Parking;
-    return;
+  // A failure mid-bill drives it fully down, even mid-raise, so the next
+  // payout starts clean.
+  if (state_ == State::Feeding) {
+    roller_.stop();
+    lift_.stop();
+    if (lift_.startHomeLower() == Result::Ok) {
+      state_ = State::Parking;
+      return;
+    }
   }
   state_ = State::Idle;
 }
