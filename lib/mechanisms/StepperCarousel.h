@@ -19,8 +19,22 @@
 //  5. Over searchTimeoutMs, or over maxSearchSteps of travel: the coils are
 //     released and the move ends with HardwareFault.
 //
-// It stops on the colour patch, which is not yet a calibrated dispensing
-// position.
+// 6. Centring (on when edgeSteps > 0). Step 2 only proves the sensor is
+//    somewhere on the patch, usually near an edge. So after the target is
+//    confirmed it:
+//      a. backs up in 2 x edgeSteps moves until the colour is gone (2 misses
+//         in a row), so it is just before the patch;
+//      b. creeps forward edgeSteps at a time, recording the first match
+//         (edge A) and the last match before 2 misses in a row (edge B).
+//         Both edges are measured moving forward, so gear slack is the same
+//         for both;
+//      c. goes back to backlashSteps before the middle, (A + B) / 2, then
+//         forward backlashSteps onto it, so the slack is always taken up the
+//         same way;
+//      d. checks requiredMatches readings in a row there. Any miss starts
+//         the centring again from (a).
+//    A patch wider than maxPatchSteps is cut off there. Every step counts
+//    towards maxSearchSteps and the timeout, so centring can't loop forever.
 //
 // Homing only checks that the colour sensor answered: the search finds any
 // tray from wherever the carousel is, so no home position is needed.
@@ -57,6 +71,11 @@ struct CarouselConfig {
   ColorMatchSettings match;
 
   uint32_t (*nowMs)();  // the clock (millis() on the Arduino)
+
+  // Centring on the patch (step 6). Left out (zero) = off.
+  uint8_t edgeSteps;       // forward creep while measuring the edges
+  uint8_t backlashSteps;   // last move onto the middle is this far forward
+  uint16_t maxPatchSteps;  // widest a patch is allowed to be
 };
 
 class StepperCarousel final : public ICarousel {
@@ -86,8 +105,19 @@ class StepperCarousel final : public ICarousel {
     Moving,   // a burst or fine move is running
   };
 
+  enum class Phase : uint8_t {
+    Search,     // steps 1-4: find the target anywhere on its patch
+    LeavePatch, // 6a: backing up off the patch
+    MeasureEdges,  // 6b: creeping forward, recording edges A and B
+    GoToMiddle, // 6c: backing up to backlashSteps before the middle
+    Verify,     // 6d: on the middle, checking the colour
+  };
+
   void startReading();
   void handleReading();
+  void handleCentring(bool isTarget);
+  void startCentring();
+  void moveBy(int32_t forwardSteps);  // signed, in forward steps
   void startMoveSteps(uint8_t steps);
   void finishMove();
   void fault();
@@ -115,4 +145,14 @@ class StepperCarousel final : public ICarousel {
   int16_t fineOffset_;
   uint8_t fineSweeps_;
   uint8_t fineCooldown_;
+
+  // Centring state. Positions are in forward steps since the search began.
+  Phase phase_;
+  int32_t position_;
+  int32_t edgeA_;
+  int32_t edgeB_;
+  bool haveEdgeA_;
+  uint8_t misses_;     // non-target readings in a row
+  int32_t leaveStart_; // where LeavePatch began
+  int32_t middle_;
 };

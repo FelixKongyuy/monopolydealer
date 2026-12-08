@@ -64,6 +64,76 @@ struct CarouselRig {
   }
 };
 
+// A colour sensor that reads the target's colour only while the carousel is
+// between patchStart and patchEnd (forward steps, from the motor's moves),
+// and dark everywhere else. Lets the centring be checked against a real
+// patch position.
+class PatchSensor final : public IColorSensor {
+ public:
+  PatchSensor(const FakeStepper& motor, int32_t start, int32_t end)
+      : motor_(motor), start_(start), end_(end) {}
+  Result begin() override { return Result::Ok; }
+  void update() override {
+    if (!pending_) return;
+    pending_ = false;
+    ready_ = true;
+  }
+  Result requestReading() override {
+    pending_ = true;
+    ready_ = false;
+    ++requests;
+    return Result::Ok;
+  }
+  bool readingReady() const override { return ready_; }
+  ColorReading lastReading() const override {
+    const int32_t p = position();
+    return p >= start_ && p <= end_ ? trayReading(kTarget) : kDark;
+  }
+  Result lastResult() const override { return Result::Ok; }
+  bool billPresent() const override { return false; }
+
+  int32_t position() const {
+    int32_t p = 0;
+    for (int32_t m : motor_.moves) p += m;
+    return p;
+  }
+  int requests = 0;
+
+ private:
+  const FakeStepper& motor_;
+  int32_t start_;
+  int32_t end_;
+  bool pending_ = false;
+  bool ready_ = false;
+};
+
+CarouselConfig centringConfig() {
+  CarouselConfig config = carouselConfig();
+  config.edgeSteps = 4;
+  config.backlashSteps = 16;
+  config.maxPatchSteps = 400;
+  return config;
+}
+
+struct PatchRig {
+  FakeStepper motor;
+  PatchSensor sensor;
+  StepperCarousel carousel;
+
+  PatchRig(int32_t start, int32_t end,
+           const CarouselConfig& config = centringConfig())
+      : sensor(motor, start, end), carousel(motor, sensor, config) {
+    gNowMs = 0;
+    carousel.begin();
+    carousel.startHoming();
+  }
+
+  void search(uint8_t slot) {
+    carousel.moveToSlot(slot, Station::Output);
+    for (int i = 0; i < 50000 && carousel.isBusy(); ++i) carousel.update();
+  }
+};
+
 }  // namespace
 
 void setUp() {}
@@ -358,6 +428,51 @@ void test_carousel_stop_releases_and_unhomes() {
   TEST_ASSERT_EQUAL_INT(1, r.motor.releases);
 }
 
+// ---------- Carousel centring ----------
+
+void test_centring_stops_in_the_middle_of_the_patch() {
+  PatchRig r(100, 300);  // found near the leading edge, middle is 200
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_INT32_WITHIN(4, 200, r.sensor.position());
+}
+
+void test_centring_final_move_is_always_forward() {
+  PatchRig r(100, 300);
+  r.search(kTarget);
+  TEST_ASSERT_EQUAL_INT32(16, r.motor.moves.back());  // backlash approach
+}
+
+void test_centring_already_on_the_patch() {
+  PatchRig r(-150, 50);  // starts inside the patch, middle is -50
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_INT32_WITHIN(4, -50, r.sensor.position());
+}
+
+void test_centring_narrow_patch() {
+  PatchRig r(500, 520);
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_INT32_WITHIN(4, 510, r.sensor.position());
+}
+
+void test_centring_cuts_off_a_too_wide_patch() {
+  CarouselConfig config = centringConfig();
+  config.maxPatchSteps = 100;
+  PatchRig r(0, 5000, config);
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_TRUE(r.carousel.searchSteps() < 8192);
+}
+
+void test_centring_off_stops_at_first_match() {
+  PatchRig r(100, 300, carouselConfig());  // edgeSteps = 0
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_TRUE(r.sensor.position() >= 100 && r.sensor.position() < 124);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_classify_every_tray);
@@ -377,6 +492,12 @@ int main() {
   RUN_TEST(test_carousel_read_failure_is_a_fault);
   RUN_TEST(test_carousel_forward_can_be_flipped);
   RUN_TEST(test_carousel_stop_releases_and_unhomes);
+  RUN_TEST(test_centring_stops_in_the_middle_of_the_patch);
+  RUN_TEST(test_centring_final_move_is_always_forward);
+  RUN_TEST(test_centring_already_on_the_patch);
+  RUN_TEST(test_centring_narrow_patch);
+  RUN_TEST(test_centring_cuts_off_a_too_wide_patch);
+  RUN_TEST(test_centring_off_stops_at_first_match);
   RUN_TEST(test_lift_raises_then_lowers_by_measured_steps);
   RUN_TEST(test_lift_direction_can_be_flipped);
   RUN_TEST(test_lift_already_there_does_nothing);

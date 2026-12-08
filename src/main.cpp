@@ -53,7 +53,8 @@ StepperCarousel carousel(
                    kCarouselFineCooldownSteps, kCarouselRequiredMatches,
                    kCarouselNearDistance, kCarouselSearchTimeoutMs,
                    kCarouselMaxSearchSteps, kTrayColors, kTrayColorMatch,
-                   clockMs});
+                   clockMs, kCarouselEdgeSteps, kCarouselBacklashSteps,
+                   kCarouselMaxPatchSteps});
 StepperRoller outputRoller(
     rollerMotor, RollerConfig{kRollerFeedSteps, kRollerStepIntervalUs,
                               kRollerFeedDirection});
