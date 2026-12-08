@@ -35,6 +35,13 @@ void StepperLift::stop() {
   moving_ = false;
 }
 
+Result StepperLift::startHomeLower() {
+  if (moving_) return Result::Busy;
+  positionLost_ = false;
+  raised_ = true;  // assume the worst: fully up
+  return startTo(false);
+}
+
 bool StepperLift::isBusy() const { return moving_; }
 
 bool StepperLift::isRaised() const { return raised_ && !moving_; }

@@ -72,7 +72,14 @@ void setup() {
   keypad.begin();
 
   if (!kUseSimulatedBank) {
+    // Calibration: drive the lift fully down before anything else moves,
+    // so the roller starts clear of the bills. Takes about 8 s.
+    display.showLine(0, " MONOPOLY BANK");
+    display.showLine(1, "Lowering lift..");
     lift.begin();
+    lift.startHomeLower();
+    while (lift.isBusy()) lift.update();
+
     carousel.begin();  // also starts the colour sensor
     outputRoller.begin();
     carouselBank.begin(kStartStock);  // checks the colour sensor answered

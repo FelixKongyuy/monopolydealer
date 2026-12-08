@@ -162,6 +162,29 @@ void test_lift_stop_mid_move_loses_position() {
   TEST_ASSERT_TRUE(lift.startLower() == Result::HardwareFault);
 }
 
+void test_lift_home_lowers_a_full_move_even_when_down() {
+  FakeStepper motor;
+  StepperLift lift(motor, LiftConfig{1650, 2000, 1});
+  lift.begin();
+  TEST_ASSERT_TRUE(lift.startHomeLower() == Result::Ok);
+  TEST_ASSERT_TRUE(lift.isBusy());
+  lift.update();
+  TEST_ASSERT_FALSE(lift.isRaised());
+  TEST_ASSERT_EQUAL_INT(1, motor.moves.size());
+  TEST_ASSERT_EQUAL_INT32(-1650, motor.moves[0]);
+}
+
+void test_lift_home_clears_lost_position() {
+  FakeStepper motor;
+  StepperLift lift(motor, LiftConfig{1650, 2000, 1});
+  lift.begin();
+  lift.startRaise();
+  lift.stop();
+  TEST_ASSERT_TRUE(lift.startHomeLower() == Result::Ok);
+  lift.update();
+  TEST_ASSERT_TRUE(lift.startRaise() == Result::Ok);
+}
+
 // ---------- Roller ----------
 
 void test_roller_feeds_one_bill_in_measured_steps() {
@@ -358,6 +381,8 @@ int main() {
   RUN_TEST(test_lift_direction_can_be_flipped);
   RUN_TEST(test_lift_already_there_does_nothing);
   RUN_TEST(test_lift_stop_mid_move_loses_position);
+  RUN_TEST(test_lift_home_lowers_a_full_move_even_when_down);
+  RUN_TEST(test_lift_home_clears_lost_position);
   RUN_TEST(test_roller_feeds_one_bill_in_measured_steps);
   return UNITY_END();
 }
