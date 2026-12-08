@@ -37,7 +37,7 @@ constexpr uint32_t kCarouselMaxSearchSteps = 8192;  // travel limit
 // Centring on the patch once found (StepperCarousel step 6). Not from the
 // test sketch: tune these on the machine. Set kCarouselEdgeSteps to 0 to
 // turn centring off and stop where the search first matches.
-constexpr uint8_t kCarouselEdgeSteps = 4;       // edge precision, +/- 2 steps
+constexpr uint8_t kCarouselEdgeSteps = 0;  // OFF: looped on the machine (4 = on)
 constexpr uint8_t kCarouselBacklashSteps = 16;  // final approach, forward
 constexpr uint16_t kCarouselMaxPatchSteps = 400;  // widest patch allowed
 
