@@ -15,7 +15,7 @@
  * Start with the lift DOWN.
  *
  * Open Serial Monitor at 9600 baud and type a letter, then Enter:
- *   u  lift up       (1650 steps at 2 ms)
+ *   u  lift up       (1650 steps at 3.5 ms)
  *   d  lift down
  *   c  carousel one tray forward (585 steps at 1 ms)
  *   t  carousel one full turn (4096 steps at 1 ms)
@@ -44,7 +44,7 @@ Motor carousel = {"Carousel", {A12, A13, A14, A15}, 1, 0};
 Motor roller = {"Roller", {30, 31, 32, 33}, 1, 0};
 
 const long liftSteps = 1650;
-const unsigned int liftIntervalUs = 2000;
+const unsigned int liftIntervalUs = 3500;  // slower = stronger
 const long carouselTurnSteps = 4096;
 const long carouselTraySteps = 585;  // 4096 / 7
 const unsigned int carouselIntervalUs = 1000;
