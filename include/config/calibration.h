@@ -35,8 +35,9 @@ constexpr uint32_t kCarouselSearchTimeoutMs = 180000;
 constexpr uint32_t kCarouselMaxSearchSteps = 8192;  // travel limit
 
 // ---------- Output roller ----------
-// Measured: 7500 steps at 2 ms pushes out one full bill.
-constexpr int32_t kRollerFeedSteps = 7500;
+// Measured: 7500 steps at 2 ms pushes out one full bill. Now 8100 (+1.2 s)
+// because the roller starts while the lift is still rising.
+constexpr int32_t kRollerFeedSteps = 8100;
 constexpr uint16_t kRollerStepIntervalUs = 2000;
 constexpr int8_t kRollerFeedDirection = 1;  // measured: -1 turned it backward
 
