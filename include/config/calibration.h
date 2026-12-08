@@ -26,6 +26,9 @@ constexpr int8_t kCarouselDirection = 1;  // the one way it turns
 constexpr int32_t kCarouselSearchSteps = 32;  // creep size between markers
 constexpr int32_t kCarouselEdgeToCentreSteps = 0;  // tune once mounted
 constexpr uint8_t kCarouselMaxCorrections = 3;
+// false until the tray colours below are measured: the carousel then trusts
+// its step counts, and tray 0 ($1) must face the roller at power-up.
+constexpr bool kCarouselCheckColor = false;
 
 // ---------- Output roller ----------
 // Measured: 7500 steps at 2 ms pushes out one full bill.

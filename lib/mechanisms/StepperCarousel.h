@@ -17,6 +17,10 @@
 // Homing works the same way: read the colour, searching forward until any
 // tray is recognised. No home switch is needed.
 //
+// With checkColor off (before the markers are measured), the colour sensor
+// is never used: homing assumes tray 0 is in position at power-up, and each
+// move trusts the step count.
+//
 // The carousel only ever turns one way, so gear slack is always taken up on
 // the same side. Station is ignored: there is only the output roller now.
 //
@@ -40,6 +44,7 @@ struct CarouselConfig {
   int32_t searchStepSize;     // small turn while looking for a marker
   int32_t edgeToCentreSteps;  // extra turn after catching a marker's edge
   uint8_t maxCorrections;     // re-aims allowed before giving up
+  bool checkColor;            // false = trust step counts, no colour sensor
 
   // Colour of the marker under each tray, and how to match them.
   const TrayColor* trayColors;  // kSlotCount entries, tray 0 first

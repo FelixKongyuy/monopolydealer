@@ -31,7 +31,13 @@ void StepperCarousel::update() {
       return;
 
     case State::Turning:
-      if (!motor_.isBusy()) startReading();
+      if (motor_.isBusy()) return;
+      if (config_.checkColor) {
+        startReading();
+      } else {
+        currentSlot_ = target_;  // trust the step count
+        finish(Result::Ok);
+      }
       return;
 
     case State::Reading:
@@ -53,6 +59,12 @@ Result StepperCarousel::startHoming() {
   searchLimit_ = config_.stepsPerRev + config_.stepsPerRev / kSlotCount;
   corrections_ = 0;
   lastResult_ = Result::Ok;
+  if (!config_.checkColor) {
+    // No sensor: tray 0 must be lined up with the roller at power-up.
+    currentSlot_ = 0;
+    homed_ = true;
+    return Result::Ok;
+  }
   startReading();
   return state_ == State::Idle ? lastResult_ : Result::Ok;
 }
@@ -69,7 +81,7 @@ Result StepperCarousel::moveToSlot(uint8_t slot, Station) {
   lastResult_ = Result::Ok;
 
   if (slot == currentSlot_) {
-    startReading();  // already there: just check the colour
+    if (config_.checkColor) startReading();  // already there: just check
   } else {
     const Result started = startTurn(stepsBetween(currentSlot_, slot));
     if (started != Result::Ok) {

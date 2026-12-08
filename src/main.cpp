@@ -46,7 +46,8 @@ StepperCarousel carousel(
     CarouselConfig{kCarouselStepsPerRev, kCarouselStepIntervalUs,
                    kCarouselDirection, kCarouselSearchSteps,
                    kCarouselEdgeToCentreSteps, kCarouselMaxCorrections,
-                   kTrayColors, kTrayColorMaxDistance, kTrayColorMinClear});
+                   kCarouselCheckColor, kTrayColors, kTrayColorMaxDistance,
+                   kTrayColorMinClear});
 StepperRoller outputRoller(
     rollerMotor, RollerConfig{kRollerFeedSteps, kRollerStepIntervalUs,
                               kRollerFeedDirection});
@@ -65,7 +66,7 @@ void setup() {
   keypad.begin();
 
   if (!kUseSimulatedBank) {
-    traySensor.begin();
+    if (kCarouselCheckColor) traySensor.begin();
     lift.begin();
     carousel.begin();
     outputRoller.begin();

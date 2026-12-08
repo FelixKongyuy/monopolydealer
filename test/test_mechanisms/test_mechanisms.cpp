@@ -27,7 +27,7 @@ const ColorReading kDark{0, 0, 0, 5};
 const ColorReading kBetween{130, 300, 300, 1000};  // 30 from trays 0 and 1
 
 CarouselConfig carouselConfig() {
-  return CarouselConfig{4096, 1000, 1, 32, 0, 3, kColors, 20, 20};
+  return CarouselConfig{4096, 1000, 1, 32, 0, 3, true, kColors, 20, 20};
 }
 
 struct CarouselRig {
@@ -257,6 +257,26 @@ void test_carousel_sensor_failure_is_a_fault() {
   TEST_ASSERT_FALSE(r.carousel.isBusy());
 }
 
+void test_carousel_without_colour_trusts_steps() {
+  CarouselConfig config = carouselConfig();
+  config.checkColor = false;
+  CarouselRig r(config);
+
+  TEST_ASSERT_TRUE(r.carousel.startHoming() == Result::Ok);
+  TEST_ASSERT_TRUE(r.carousel.isHomed());
+  TEST_ASSERT_EQUAL_UINT8(0, r.carousel.currentSlot());
+
+  r.carousel.moveToSlot(3, Station::Output);
+  r.runUntilIdle();
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_UINT8(3, r.carousel.currentSlot());
+  TEST_ASSERT_EQUAL_INT32(1755, r.motor.moves[0]);
+
+  r.carousel.moveToSlot(3, Station::Output);  // already there
+  TEST_ASSERT_FALSE(r.carousel.isBusy());
+  TEST_ASSERT_EQUAL_INT(0, r.sensor.requests);  // sensor never used
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_classify_exact_match);
@@ -279,5 +299,6 @@ int main() {
   RUN_TEST(test_carousel_already_there_only_checks);
   RUN_TEST(test_carousel_turns_the_other_way_if_flipped);
   RUN_TEST(test_carousel_sensor_failure_is_a_fault);
+  RUN_TEST(test_carousel_without_colour_trusts_steps);
   return UNITY_END();
 }
