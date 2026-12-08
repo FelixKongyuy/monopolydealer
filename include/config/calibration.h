@@ -15,7 +15,7 @@
 // Measured: 1650 steps at 2 ms raises the wheel onto the bill.
 constexpr int32_t kLiftRaiseSteps = 1650;
 constexpr uint16_t kLiftStepIntervalUs = 2000;
-constexpr int8_t kLiftRaiseDirection = 1;  // flip to -1 if it lowers instead
+constexpr int8_t kLiftRaiseDirection = -1;  // measured: +1 lowered it
 
 // ---------- Carousel ----------
 // Measured: 4096 steps per turn at 1 ms per step. Each tray is a seventh of

@@ -39,7 +39,7 @@ struct Motor {
   uint8_t phase;
 };
 
-Motor lift = {"Lift", {A0, A1, A2, A3}, 1, 0};
+Motor lift = {"Lift", {A0, A1, A2, A3}, -1, 0};  // -1: measured on the build
 Motor carousel = {"Carousel", {A12, A13, A14, A15}, 1, 0};
 Motor roller = {"Roller", {30, 31, 32, 33}, 1, 0};
 
