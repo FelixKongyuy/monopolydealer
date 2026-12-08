@@ -38,7 +38,7 @@ constexpr uint32_t kCarouselMaxSearchSteps = 8192;  // travel limit
 // Measured: 7500 steps at 2 ms pushes out one full bill.
 constexpr int32_t kRollerFeedSteps = 7500;
 constexpr uint16_t kRollerStepIntervalUs = 2000;
-constexpr int8_t kRollerFeedDirection = -1;  // forward in carousel-search
+constexpr int8_t kRollerFeedDirection = 1;  // measured: -1 turned it backward
 
 // ---------- Tray colours (TCS34725, 50 ms, gain 1x) ----------
 // More than two 50 ms integrations after the carousel stops, so no reading
