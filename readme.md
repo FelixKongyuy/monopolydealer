@@ -29,7 +29,7 @@ Four rules with no exceptions. If you only read one part of this README, read th
 
 | Person | Area | Code they own |
 |---|---|---|
-| Aung | Backend logic | `lib/core/` (ChangeMaker, Ledger, transactions), Pass GO button |
+| Aung | Backend logic | `lib/core/` (ChangeMaker, Ledger, transactions) |
 | Minh | Player interface | Keypad and LCD drivers, menu screens |
 | Osy | Sensors | Colour sensor driver, bill classifier |
 | Milo | Motors and power | Carousel stepper, input and output rollers |
@@ -71,11 +71,11 @@ monopolydealer/
 │   │   ├── IStepper.h        # one stepper motor (Felix)
 │   │   ├── IKeypad.h         # (Minh)
 │   │   ├── IDisplay.h        # (Minh)
-│   │   └── IButton.h         # (Aung)
+│   │   └── IButton.h         # a push button (unused: Pass GO is the * key)
 │   ├── drivers/              # Arduino code that makes real parts follow those interfaces
 │   │   ├── LcdDisplay.*      # parallel LCD1602 (Minh)
 │   │   ├── MatrixKeypad.*    # 4x4 membrane keypad on 8 pins (Minh)
-│   │   ├── DebouncedButton.* # Pass GO button (Aung)
+│   │   ├── DebouncedButton.* # push button driver (unused for now)
 │   │   ├── Uln2003Stepper.*  # 28BYJ-48 stepper on a ULN2003 board (Felix)
 │   │   └── Apds9960ColorSensor.* # colour sensor under the carousel (Osy)
 │   ├── mechanisms/           # carousel, lift and roller logic, NO Arduino.h

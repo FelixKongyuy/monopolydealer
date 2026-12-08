@@ -5,7 +5,6 @@
 
 #include "Apds9960ColorSensor.h"
 #include "CarouselBank.h"
-#include "DebouncedButton.h"
 #include "LcdDisplay.h"
 #include "MatrixKeypad.h"
 #include "PlayerInterface.h"
@@ -28,7 +27,6 @@ constexpr BillCounts kStartStock = {{10, 10, 10, 10, 10, 10, 10}};
 LcdDisplay display(kPinLcdRs, kPinLcdEnable, kPinLcdD4, kPinLcdD5, kPinLcdD6,
                    kPinLcdD7);
 MatrixKeypad keypad(kPinKeypadRows, kPinKeypadCols);
-DebouncedButton passGoButton(kPinPassGo);
 
 Uln2003Stepper liftMotor(kPinLiftIn1, kPinLiftIn2, kPinLiftIn3, kPinLiftIn4,
                          /*holdWhenIdle=*/true);
@@ -60,12 +58,11 @@ IBank& bank = kUseSimulatedBank ? static_cast<IBank&>(simulatedBank)
                                 : static_cast<IBank&>(carouselBank);
 
 // ---------- App ----------
-PlayerInterface ui(keypad, display, passGoButton, bank);
+PlayerInterface ui(keypad, display, bank);
 
 void setup() {
   display.begin();
   keypad.begin();
-  passGoButton.begin();
 
   if (!kUseSimulatedBank) {
     traySensor.begin();
@@ -82,7 +79,6 @@ void loop() {
   const uint32_t now = millis();
 
   keypad.update();
-  passGoButton.update();
 
   if (kUseSimulatedBank) {
     simulatedBank.update(now);

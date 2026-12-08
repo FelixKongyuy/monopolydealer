@@ -10,8 +10,8 @@ constexpr uint8_t kLineSize = kDisplayCols + 1;
 }  // namespace
 
 PlayerInterface::PlayerInterface(IKeypad& keypad, IDisplay& display,
-                                 IButton& passGo, IBank& bank)
-    : keypad_(keypad), display_(display), passGo_(passGo), bank_(bank) {}
+                                 IBank& bank)
+    : keypad_(keypad), display_(display), bank_(bank) {}
 
 void PlayerInterface::begin(uint32_t nowMs) {
   nowMs_ = nowMs;
@@ -21,10 +21,9 @@ void PlayerInterface::begin(uint32_t nowMs) {
 void PlayerInterface::update(uint32_t nowMs) {
   nowMs_ = nowMs;
 
-  // Read both inputs every time so presses made on other screens are
-  // dropped instead of firing later.
+  // Read the keypad every time so presses made on busy screens are dropped
+  // instead of firing later.
   const char key = keypad_.getKey();
-  const bool passGoPressed = passGo_.wasPressed();
 
   switch (screen_) {
     case Screen::Menu:
@@ -49,11 +48,6 @@ void PlayerInterface::update(uint32_t nowMs) {
       }
       break;
   }
-
-  // Pass GO only works from the main menu so it can't interrupt anything.
-  if (passGoPressed && screen_ == Screen::Menu) {
-    startPayOut(kPassGoAmount, "PASS GO!", "Collect $200", Job::PassGo);
-  }
 }
 
 // ---------- Key handling ----------
@@ -67,6 +61,11 @@ void PlayerInterface::handleMenuKey(char key) {
   } else if (key == 'C') {
     mode_ = Mode::Pay;
     showTyping();
+  } else if (key == '*') {
+    // Pass GO: only from the main menu, and only after the player confirms.
+    mode_ = Mode::PassGo;
+    amount_ = kPassGoAmount;
+    showConfirm();
   }
 }
 
@@ -97,17 +96,25 @@ void PlayerInterface::handleTypingKey(char key) {
 
 void PlayerInterface::handleConfirmKey(char key) {
   if (key == '#') {
-    if (mode_ == Mode::Withdraw) {
-      if (!bank_.canPayOut(amount_)) {
-        showFailure(Result::InsufficientStock);
-        return;
-      }
-      startPayOut(amount_, "Dispensing...", "", Job::Withdraw);
-    } else {
+    if (mode_ == Mode::Pay) {
       startCounting(Job::PayCounting);
+      return;
+    }
+    if (!bank_.canPayOut(amount_)) {
+      showFailure(Result::InsufficientStock);
+      return;
+    }
+    if (mode_ == Mode::PassGo) {
+      startPayOut(amount_, "PASS GO!", "Collect $200", Job::PassGo);
+    } else {
+      startPayOut(amount_, "Dispensing...", "", Job::Withdraw);
     }
   } else if (key == 'D') {
-    showTyping();  // go back and edit
+    if (mode_ == Mode::PassGo) {
+      showMenu();  // nothing was typed, so back to the menu
+    } else {
+      showTyping();  // go back and edit
+    }
   }
 }
 
@@ -117,7 +124,7 @@ void PlayerInterface::showMenu() {
   screen_ = Screen::Menu;
   amount_ = 0;
   digitCount_ = 0;
-  showLines("A:Withdraw B:Dep", "C:Pay  GO=$200");
+  showLines("A:Withdraw B:Dep", "C:Pay  *=GO $200");
 }
 
 void PlayerInterface::showTyping() {
@@ -247,5 +254,13 @@ void PlayerInterface::finishJob() {
 }
 
 const char* PlayerInterface::modeLabel() const {
-  return mode_ == Mode::Withdraw ? "Withdraw" : "Pay";
+  switch (mode_) {
+    case Mode::Withdraw:
+      return "Withdraw";
+    case Mode::Pay:
+      return "Pay";
+    case Mode::PassGo:
+      return "Pass GO";
+  }
+  return "";
 }

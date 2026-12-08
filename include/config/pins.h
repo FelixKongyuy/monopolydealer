@@ -12,7 +12,7 @@
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
 //  - D3        output IR bill sensor.
-//  - D10       Pass GO button (same pin as on the Uno).
+//  - D10       free (Pass GO is now the * key on the keypad).
 //  - D11/D12   LCD E and RS (same pins as on the Uno).
 //  - D13       on-board LED, left free for debugging.
 //  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
@@ -51,10 +51,6 @@ constexpr uint8_t kKeypadRows = 4;
 constexpr uint8_t kKeypadCols = 4;
 constexpr uint8_t kPinKeypadRows[kKeypadRows] = {A4, A5, A6, A7};
 constexpr uint8_t kPinKeypadCols[kKeypadCols] = {A8, A9, A10, A11};
-
-// ---------- Pass GO button ----------
-// One leg to this pin, the other to GND. Uses the internal pull-up.
-constexpr uint8_t kPinPassGo = 10;
 
 // ---------- Stepper drivers: 28BYJ-48 + ULN2003 ----------
 // Each driver's IN1-IN4 in order. The driver's LEDs A-D match IN1-IN4.
