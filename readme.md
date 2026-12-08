@@ -55,18 +55,20 @@ monopolydealer/
 │   └── workflows/ci.yml      # GitHub builds and tests every pull request
 ├── include/config/
 │   ├── pins.h                # every pin number lives here and only here (Zen)
-│   └── calibration.h         # (planned) colour thresholds, slot positions, roller timings
+│   └── calibration.h         # motor steps and speeds, tray marker colours (Felix)
 ├── lib/
 │   ├── core/                 # pure logic, NO Arduino.h, runs on a laptop
 │   │   ├── Types.h           # Result error codes, ColorReading
 │   │   ├── Money.h           # bill types ($1 to $500), values, BillCounts
-│   │   ├── ChangeMaker.h     # works out which bills to pay out (Aung)
-│   │   ├── Ledger.h          # how many bills are in each slot (Aung)
-│   │   └── *.cpp             # (planned) the code behind those headers
+│   │   ├── ChangeMaker.*     # works out which bills to pay out (Aung)
+│   │   ├── Ledger.*          # how many bills are in each slot (Aung)
+│   │   └── TrayColors.*      # which tray a colour reading belongs to (Osy)
 │   ├── hal/                  # interfaces only: what each hardware part can do
 │   │   ├── IColorSensor.h    # (Osy)
 │   │   ├── ICarousel.h       # (Milo)
 │   │   ├── IRoller.h         # (Milo)
+│   │   ├── ILift.h           # rack and pinion lift (Felix)
+│   │   ├── IStepper.h        # one stepper motor (Felix)
 │   │   ├── IKeypad.h         # (Minh)
 │   │   ├── IDisplay.h        # (Minh)
 │   │   └── IButton.h         # (Aung)
@@ -74,19 +76,27 @@ monopolydealer/
 │   │   ├── LcdDisplay.*      # parallel LCD1602 (Minh)
 │   │   ├── MatrixKeypad.*    # 4x4 membrane keypad on 8 pins (Minh)
 │   │   ├── DebouncedButton.* # Pass GO button (Aung)
-│   │   └── ...               # (planned) StepperCarousel, DcRoller, Apds9960Sensor
+│   │   ├── Uln2003Stepper.*  # 28BYJ-48 stepper on a ULN2003 board (Felix)
+│   │   └── Apds9960ColorSensor.* # colour sensor under the carousel (Osy)
+│   ├── mechanisms/           # carousel, lift and roller logic, NO Arduino.h
+│   │   ├── StepperCarousel.* # turns to a tray and checks its colour (Milo)
+│   │   ├── StepperLift.*     # raises and lowers the roller wheel (Felix)
+│   │   └── StepperRoller.*   # pushes out one bill (Milo)
 │   └── app/                  # decides what happens next, NO Arduino.h
 │       ├── PlayerInterface.* # menus on the LCD and keypad (Minh)
 │       ├── IBank.h           # what the menus need from the backend (Aung, draft)
-│       ├── SimulatedBank.h   # fake backend so the menus run before the motors do
-│       └── BankerStateMachine.*   # (planned) Idle -> Enter amount -> Sort -> Pay out
+│       ├── CarouselBank.*    # the real backend: turn, lift, feed, lower (Aung)
+│       └── SimulatedBank.h   # fake backend for testing the menus with no motors
+├── sensor-tests/             # small sketches to check each part on its own (pin finder, tray colours)
+├── docs/                     # team updates
 ├── src/
 │   └── main.cpp              # creates every part and calls update() in loop()
 └── test/
     ├── test_core/            # unit tests for lib/core
     ├── test_player_interface/  # unit tests for the menus
-    ├── mocks/                # fake hardware and backend for the tests
-    └── hardware/             # (planned) small test programs for each real part
+    ├── test_mechanisms/      # unit tests for the carousel, lift and roller
+    ├── test_bank/            # unit tests for the payout sequence
+    └── mocks/                # fake hardware and backend for the tests
 ```
 
 `lib/drivers/` is the only library folder that uses `Arduino.h`. The laptop tests skip it (`lib_ignore = drivers` in `platformio.ini`), so everything else can be tested without a board.

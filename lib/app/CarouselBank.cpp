@@ -1,19 +1,23 @@
-// IBank.cpp - the CarouselBank class (see CarouselBank.h).
+// CarouselBank.cpp - see CarouselBank.h.
 // Owner: Aung.
 
 #include "CarouselBank.h"
-#include "IBank.h"
+
 #include "ChangeMaker.h"
 
-CarouselBank::CarouselBank(ICarousel& carousel, IRoller& outputRoller)
+CarouselBank::CarouselBank(ICarousel& carousel, ILift& lift,
+                           IRoller& outputRoller)
     : carousel_(carousel),
+      lift_(lift),
       roller_(outputRoller),
       ledger_(),
       state_(State::NotStarted),
       lastResult_(Result::NotReady),
       plan_(emptyCounts()),
       slot_(0),
-      paidSoFar_(0) {}
+      paidSoFar_(0),
+      nowMs_(0),
+      settleStartMs_(0) {}
 
 Result CarouselBank::begin(const BillCounts& startStock) {
   const Result stock = ledger_.setCounts(startStock);
@@ -37,7 +41,9 @@ Result CarouselBank::begin(const BillCounts& startStock) {
   return Result::Ok;
 }
 
-void CarouselBank::update() {
+void CarouselBank::update(uint32_t nowMs) {
+  nowMs_ = nowMs;
+
   switch (state_) {
     case State::NotStarted:
     case State::Idle:
@@ -49,7 +55,7 @@ void CarouselBank::update() {
       if (carousel_.isHomed() && carousel_.lastResult() == Result::Ok) {
         lastResult_ = Result::Ok;
       } else {
-        // Homing never found the switch. Payouts stay NotReady.
+        // Homing never recognised a tray. Payouts stay NotReady.
         lastResult_ = carousel_.lastResult() == Result::Ok
                           ? Result::HardwareFault
                           : carousel_.lastResult();
@@ -62,20 +68,41 @@ void CarouselBank::update() {
         finish(carousel_.lastResult());
         return;
       }
-      startFeed();
+      startRaise();
       return;
+
+    case State::Raising:
+      if (lift_.isBusy()) return;
+      if (lift_.lastResult() != Result::Ok) {
+        finish(lift_.lastResult());
+        return;
+      }
+      settleStartMs_ = nowMs_;
+      state_ = State::Settling;
+      return;
+
+    case State::Settling: {
+      if (nowMs_ - settleStartMs_ < kSettleMs) return;
+      const Result started = roller_.startFeedOne();
+      if (started != Result::Ok) {
+        finish(started);
+        return;
+      }
+      state_ = State::Feeding;
+      return;
+    }
 
     case State::Feeding: {
       if (roller_.isBusy()) return;
       const Result fed = roller_.lastResult();
       if (fed != Result::Ok) {
-        // Jam, or Empty (the slot ran out even though the Ledger said
+        // Jam, or Empty (the tray ran out even though the Ledger said
         // otherwise). Nothing is recorded for this bill.
         finish(fed);
         return;
       }
 
-      // The bill really left the slot: now it's safe to record it.
+      // The bill really left the tray: now it's safe to record it.
       const Denom d = denomAt(slot_);
       const Result recorded = ledger_.recordDispensed(d);
       if (recorded != Result::Ok) {
@@ -85,13 +112,32 @@ void CarouselBank::update() {
       --plan_.count[slot_];
       paidSoFar_ += valueOf(d);
 
+      const Result lowering = lift_.startLower();
+      if (lowering != Result::Ok) {
+        finish(lowering);
+        return;
+      }
+      state_ = State::Lowering;
+      return;
+    }
+
+    case State::Lowering:
+      if (lift_.isBusy()) return;
+      if (lift_.lastResult() != Result::Ok) {
+        finish(lift_.lastResult());
+        return;
+      }
       if (plan_.count[slot_] > 0) {
-        startFeed();  // another bill from the same slot, no need to move
+        startRaise();  // another bill from the same tray, no need to turn
       } else {
         startNextSlot();
       }
       return;
-    }
+
+    case State::Parking:
+      if (lift_.isBusy()) return;
+      state_ = State::Idle;  // lastResult_ already holds the error
+      return;
   }
 }
 
@@ -117,26 +163,24 @@ Result CarouselBank::startPayOut(int32_t amount) {
 
   plan_ = plan;
   paidSoFar_ = 0;
-  slot_ = 0;
   lastResult_ = Result::Ok;
   startNextSlot();
 
-  // A carousel command can fail straight away (e.g. it stopped and lost its
-  // homing). Report that to the caller instead of a job that already ended.
+  // A command can fail straight away (e.g. the carousel lost its homing).
+  // Report that to the caller instead of a job that already ended.
   if (state_ == State::Idle && lastResult_ != Result::Ok) return lastResult_;
   return Result::Ok;
 }
 
 Result CarouselBank::startCounting() {
-  // The input roller and colour sensor were cut from the project, so the
-  // bank cannot take bills in. The menus show this as an error.
+  // Players put bills into the trays by hand, and the menus can't take that
+  // input yet, so the bank can't count anything. The menus show an error.
   lastResult_ = Result::NotReady;
   return Result::NotReady;
 }
 
 bool CarouselBank::isBusy() const {
-  return state_ == State::Homing || state_ == State::Moving ||
-         state_ == State::Feeding;
+  return state_ != State::NotStarted && state_ != State::Idle;
 }
 
 Result CarouselBank::lastResult() const { return lastResult_; }
@@ -154,34 +198,41 @@ const Ledger& CarouselBank::ledger() const { return ledger_; }
 // ---------- private ----------
 
 void CarouselBank::startNextSlot() {
-  // Find the next slot (from slot_ upwards) that still has bills to pay.
-  while (slot_ < kSlotCount && plan_.count[slot_] == 0) {
-    ++slot_;
-  }
-  if (slot_ >= kSlotCount) {
-    finish(Result::Ok);  // every bill is out
-    return;
-  }
+  // The carousel only turns one way, so look forward from the tray it is on
+  // and take the first one that still has bills to pay.
+  const uint8_t from = carousel_.currentSlot();
+  for (uint8_t ahead = 0; ahead < kSlotCount; ++ahead) {
+    const uint8_t slot = static_cast<uint8_t>((from + ahead) % kSlotCount);
+    if (plan_.count[slot] == 0) continue;
 
-  const Result moved = carousel_.moveToSlot(slot_, Station::Output);
-  if (moved != Result::Ok) {
-    finish(moved);
+    slot_ = slot;
+    const Result moved = carousel_.moveToSlot(slot_, Station::Output);
+    if (moved != Result::Ok) {
+      finish(moved);
+      return;
+    }
+    state_ = State::Moving;
     return;
   }
-  state_ = State::Moving;
+  finish(Result::Ok);  // every bill is out
 }
 
-void CarouselBank::startFeed() {
-  const Result started = roller_.startFeedOne();
-  if (started != Result::Ok) {
-    finish(started);
+void CarouselBank::startRaise() {
+  const Result raised = lift_.startRaise();
+  if (raised != Result::Ok) {
+    finish(raised);
     return;
   }
-  state_ = State::Feeding;
+  state_ = State::Raising;
 }
 
 void CarouselBank::finish(Result outcome) {
   lastResult_ = outcome;
   plan_ = emptyCounts();
+  // Never leave the wheel pressed on a tray: the carousel can't turn safely.
+  if (lift_.isRaised() && lift_.startLower() == Result::Ok) {
+    state_ = State::Parking;
+    return;
+  }
   state_ = State::Idle;
 }

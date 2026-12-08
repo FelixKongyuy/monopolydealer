@@ -6,8 +6,8 @@
 // Any pin, including A0-A15, works as a plain digital pin. Nothing here
 // needs PWM, because all three motors are steppers.
 //
-// The input side (colour sensor, input roller, input IR sensor) was cut
-// from the project, so it has no pins.
+// The input roller and input IR sensor were cut from the project. The colour
+// sensor now sits under the carousel and reads each tray's colour marker.
 //
 // Layout plan:
 //  - D0/D1     USB serial (upload and Serial Monitor). Never use.
@@ -15,9 +15,11 @@
 //  - D10       Pass GO button (same pin as on the Uno).
 //  - D11/D12   LCD E and RS (same pins as on the Uno).
 //  - D13       on-board LED, left free for debugging.
+//  - D20/D21   I2C (SDA/SCL) for the colour sensor. NOT A4/A5 like the Uno.
 //  - D22-D25   LCD data D4-D7 (on the Uno these were A0-A3).
 //  - D30-D33   output roller stepper driver (provisional).
-//  - D35       carousel home switch.
+//  - D35       magnet sensor (spare: the carousel uses colour now).
+//  - D36       white LED that lights the tray marker for the colour sensor.
 //  - A0-A3     lift stepper driver (rack and pinion). Wired.
 //  - A4-A11    keypad.
 //  - A12-A15   carousel stepper driver (provisional).
@@ -63,8 +65,8 @@ constexpr uint8_t kPinLiftIn2 = A1;
 constexpr uint8_t kPinLiftIn3 = A2;
 constexpr uint8_t kPinLiftIn4 = A3;
 
-// Carousel (provisional pins), plus its magnet sensor module for homing:
-// DO -> pin, + -> 5V, G -> GND.
+// Carousel (provisional pins). The magnet sensor module (DO -> pin,
+// + -> 5V, G -> GND) is not used: the colour sensor finds the trays.
 constexpr uint8_t kPinCarouselIn1 = A12;
 constexpr uint8_t kPinCarouselIn2 = A13;
 constexpr uint8_t kPinCarouselIn3 = A14;
@@ -76,6 +78,11 @@ constexpr uint8_t kPinOutputRollerIn1 = 30;
 constexpr uint8_t kPinOutputRollerIn2 = 31;
 constexpr uint8_t kPinOutputRollerIn3 = 32;
 constexpr uint8_t kPinOutputRollerIn4 = 33;
+
+// ---------- Colour sensor (APDS9960, I2C, under the carousel) ----------
+// SDA -> D20, SCL -> D21 (the Wire library uses these automatically).
+// VCC -> 3.3V, not 5V. The white LED: pin -> 220 ohm -> LED + ; LED - -> GND.
+constexpr uint8_t kPinTrayLed = 36;
 
 // ---------- Output IR bill sensor ----------
 // S -> pin, + -> 5V, - -> GND.
