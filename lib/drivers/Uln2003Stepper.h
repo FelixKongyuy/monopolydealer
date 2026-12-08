@@ -15,8 +15,9 @@
 class Uln2003Stepper final : public IStepper {
  public:
   // holdWhenIdle keeps the coils powered after a move so the motor holds its
-  // position against a load (the lift). It uses power and warms the motor,
-  // so the carousel and roller leave it off.
+  // position against a load (the lift), or so it stays put between moves
+  // (the carousel). It uses power and warms the motor, so the roller leaves
+  // it off.
   Uln2003Stepper(uint8_t in1, uint8_t in2, uint8_t in3, uint8_t in4,
                  bool holdWhenIdle);
 
@@ -25,13 +26,13 @@ class Uln2003Stepper final : public IStepper {
 
   Result startMove(int32_t steps, uint16_t stepIntervalUs) override;
   void stop() override;
+  void release() override;
 
   bool isBusy() const override;
   int32_t stepsRemaining() const override;
 
  private:
   void writePhase();
-  void release();
 
   uint8_t pins_[4];
   bool holdWhenIdle_;

@@ -8,26 +8,38 @@
 #include "StepperLift.h"
 #include "StepperRoller.h"
 #include "TrayColors.h"
+#include "config/calibration.h"
 
 namespace {
 
-// Tray n's reference colour is red = 100 + 60n, so neighbours are 60 apart.
-constexpr TrayColor kColors[kSlotCount] = {
-    {100, 300, 300}, {160, 300, 300}, {220, 300, 300}, {280, 300, 300},
-    {340, 300, 300}, {400, 300, 300}, {460, 300, 300},
-};
+// The real tray colours and match settings from calibration.h.
+constexpr uint8_t kTarget = 3;  // the $20 tray
 
-// A reading whose normalised colour is exactly tray n's.
+// Reading exactly on a tray's colour (clear = 1000, so RGB/C = RGB).
 ColorReading trayReading(uint8_t tray) {
-  return ColorReading{kColors[tray].red, kColors[tray].green,
-                      kColors[tray].blue, 1000};
+  return ColorReading{static_cast<uint16_t>(kTrayColors[tray].red + 0.5f),
+                      static_cast<uint16_t>(kTrayColors[tray].green + 0.5f),
+                      static_cast<uint16_t>(kTrayColors[tray].blue + 0.5f),
+                      1000};
 }
 
-const ColorReading kDark{0, 0, 0, 5};
-const ColorReading kBetween{130, 300, 300, 1000};  // 30 from trays 0 and 1
+const ColorReading kDark{20, 20, 20, 100};  // the gap between patches
+// 20 away from $20: too far to count as it, but close enough to slow down.
+const ColorReading kNearTarget{386, 369, 221, 1000};
+// Halfway between $1 and $20: neither wins by the margin.
+const ColorReading kBetween{361, 362, 234, 1000};
+
+uint32_t gNowMs = 0;
+uint32_t fakeClock() { return gNowMs; }
 
 CarouselConfig carouselConfig() {
-  return CarouselConfig{4096, 1000, 1, 32, 0, 3, true, kColors, 20, 20};
+  return CarouselConfig{kCarouselStepIntervalUs,   kCarouselForward,
+                        kCarouselBurstSteps,       kCarouselFineSteps,
+                        kCarouselFineRange,        kCarouselFineSweeps,
+                        kCarouselFineCooldownSteps, kCarouselRequiredMatches,
+                        kCarouselNearDistance,     kCarouselSearchTimeoutMs,
+                        kCarouselMaxSearchSteps,   kTrayColors,
+                        kTrayColorMatch,           fakeClock};
 }
 
 struct CarouselRig {
@@ -37,16 +49,17 @@ struct CarouselRig {
 
   explicit CarouselRig(const CarouselConfig& config = carouselConfig())
       : carousel(motor, sensor, config) {
+    gNowMs = 0;
     carousel.begin();
+    carousel.startHoming();
   }
 
   void runUntilIdle() {
-    for (int i = 0; i < 5000 && carousel.isBusy(); ++i) carousel.update();
+    for (int i = 0; i < 20000 && carousel.isBusy(); ++i) carousel.update();
   }
 
-  void homeAt(uint8_t tray) {
-    sensor.readings.push_back(trayReading(tray));
-    carousel.startHoming();
+  void search(uint8_t slot) {
+    carousel.moveToSlot(slot, Station::Output);
     runUntilIdle();
   }
 };
@@ -58,19 +71,46 @@ void tearDown() {}
 
 // ---------- Tray colours ----------
 
-void test_classify_exact_match() {
-  TEST_ASSERT_EQUAL_UINT8(3, classifyTray(trayReading(3), kColors, 20, 20));
+void test_classify_every_tray() {
+  for (uint8_t tray = 0; tray < kSlotCount; ++tray) {
+    const TrayMatch match =
+        classifyTray(trayReading(tray), kTrayColors, kTrayColorMatch);
+    TEST_ASSERT_EQUAL_INT8(tray, match.tray);
+    TEST_ASSERT_TRUE(match.best <= 15.0f);
+    TEST_ASSERT_TRUE(match.margin >= 6.0f);
+  }
 }
 
 void test_classify_brightness_does_not_matter() {
-  // Same colour, half the light.
-  const ColorReading dim{140, 150, 150, 500};
-  TEST_ASSERT_EQUAL_UINT8(3, classifyTray(dim, kColors, 20, 20));
+  // Same colour, twice the light.
+  const ColorReading r = trayReading(kTarget);
+  const ColorReading bright{static_cast<uint16_t>(r.red * 2),
+                            static_cast<uint16_t>(r.green * 2),
+                            static_cast<uint16_t>(r.blue * 2), 2000};
+  TEST_ASSERT_EQUAL_INT8(kTarget,
+                         classifyTray(bright, kTrayColors, kTrayColorMatch).tray);
 }
 
-void test_classify_dark_or_between_is_no_tray() {
-  TEST_ASSERT_EQUAL_UINT8(kNoTray, classifyTray(kDark, kColors, 20, 20));
-  TEST_ASSERT_EQUAL_UINT8(kNoTray, classifyTray(kBetween, kColors, 20, 20));
+void test_classify_dark_or_saturated_is_unknown() {
+  const ColorReading r = trayReading(kTarget);
+  const ColorReading tooDark{r.red, r.green, r.blue, 249};
+  const ColorReading saturated{21000, 100, 100, 20000};
+  const TrayMatch dark = classifyTray(tooDark, kTrayColors, kTrayColorMatch);
+  TEST_ASSERT_EQUAL_INT8(kUnknownTray, dark.tray);
+  TEST_ASSERT_EQUAL_FLOAT(9999.0f, dark.best);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, dark.margin);
+  TEST_ASSERT_EQUAL_INT8(
+      kUnknownTray, classifyTray(saturated, kTrayColors, kTrayColorMatch).tray);
+}
+
+void test_classify_needs_distance_and_margin() {
+  // Close-ish to $20 but over MAX_DISTANCE.
+  TEST_ASSERT_EQUAL_INT8(
+      kUnknownTray, classifyTray(kNearTarget, kTrayColors, kTrayColorMatch).tray);
+  // Between two trays: no clear winner.
+  const TrayMatch between = classifyTray(kBetween, kTrayColors, kTrayColorMatch);
+  TEST_ASSERT_EQUAL_INT8(kUnknownTray, between.tray);
+  TEST_ASSERT_TRUE(between.margin < 6.0f);
 }
 
 // ---------- Lift ----------
@@ -141,164 +181,183 @@ void test_roller_feeds_one_bill_in_measured_steps() {
 
 // ---------- Carousel ----------
 
-void test_carousel_steps_between_slots() {
-  CarouselRig r;
-  TEST_ASSERT_EQUAL_INT32(585, r.carousel.stepsBetween(0, 1));
-  TEST_ASSERT_EQUAL_INT32(1755, r.carousel.stepsBetween(2, 5));
-  TEST_ASSERT_EQUAL_INT32(1755, r.carousel.stepsBetween(5, 1));  // wraps
-  TEST_ASSERT_EQUAL_INT32(0, r.carousel.stepsBetween(4, 4));
-}
-
 void test_carousel_move_before_homing_is_refused() {
-  CarouselRig r;
-  TEST_ASSERT_TRUE(r.carousel.moveToSlot(3, Station::Output) ==
+  FakeStepper motor;
+  FakeColorSensor sensor;
+  StepperCarousel carousel(motor, sensor, carouselConfig());
+  carousel.begin();
+  TEST_ASSERT_TRUE(carousel.moveToSlot(kTarget, Station::Output) ==
                    Result::NotReady);
 }
 
-void test_carousel_homing_reads_the_tray_in_place() {
+void test_carousel_homing_fails_without_sensor() {
+  FakeStepper motor;
+  FakeColorSensor sensor;
+  sensor.beginResult = Result::HardwareFault;
+  StepperCarousel carousel(motor, sensor, carouselConfig());
+  TEST_ASSERT_TRUE(carousel.begin() == Result::HardwareFault);
+  TEST_ASSERT_TRUE(carousel.startHoming() == Result::HardwareFault);
+  TEST_ASSERT_FALSE(carousel.isHomed());
+}
+
+void test_carousel_bad_slot_is_refused() {
   CarouselRig r;
-  r.homeAt(3);
-  TEST_ASSERT_TRUE(r.carousel.isHomed());
-  TEST_ASSERT_EQUAL_UINT8(3, r.carousel.currentSlot());
-  TEST_ASSERT_EQUAL_INT(0, r.motor.moves.size());
+  TEST_ASSERT_TRUE(r.carousel.moveToSlot(kSlotCount, Station::Output) ==
+                   Result::InvalidArgument);
 }
 
-void test_carousel_homing_creeps_until_it_sees_a_tray() {
+void test_carousel_already_on_tray_needs_three_matches() {
   CarouselRig r;
-  r.sensor.readings = {kDark, kBetween, trayReading(5)};
-  r.carousel.startHoming();
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.isHomed());
-  TEST_ASSERT_EQUAL_UINT8(5, r.carousel.currentSlot());
-  TEST_ASSERT_EQUAL_INT(2, r.motor.moves.size());
-  TEST_ASSERT_EQUAL_INT32(32, r.motor.moves[0]);
+  r.sensor.readings = {trayReading(kTarget)};
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_UINT8(kTarget, r.carousel.currentSlot());
+  TEST_ASSERT_EQUAL_INT(3, r.sensor.requests);  // read 3 times, never moved
+  TEST_ASSERT_EQUAL_size_t(0, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT(0, r.motor.releases);  // coils hold on the tray
 }
 
-void test_carousel_centres_after_catching_a_marker_edge() {
-  CarouselConfig config = carouselConfig();
-  config.edgeToCentreSteps = 40;
-  CarouselRig r(config);
-  r.sensor.readings = {kDark, trayReading(2)};
-  r.carousel.startHoming();
-  r.runUntilIdle();
-  TEST_ASSERT_EQUAL_INT(2, r.motor.moves.size());
-  TEST_ASSERT_EQUAL_INT32(40, r.motor.moves[1]);
+void test_carousel_bursts_forward_until_found() {
+  CarouselRig r;
+  r.sensor.readings = {kDark, trayReading(0), trayReading(kTarget)};
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_size_t(2, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT32(24, r.motor.moves[0]);
+  TEST_ASSERT_EQUAL_INT32(24, r.motor.moves[1]);
+  TEST_ASSERT_EQUAL_UINT16(1000, r.motor.lastInterval);
+  TEST_ASSERT_EQUAL_UINT32(48, r.carousel.searchSteps());
 }
 
-void test_carousel_homing_gives_up_if_no_tray() {
+void test_carousel_one_bad_reading_restarts_the_count() {
+  CarouselRig r;
+  r.sensor.readings = {trayReading(kTarget), trayReading(kTarget), kDark,
+                       trayReading(kTarget)};
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  // Fine search was already on, so the miss backs up 4 steps.
+  TEST_ASSERT_EQUAL_size_t(1, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT32(-4, r.motor.moves[0]);
+  TEST_ASSERT_EQUAL_INT(6, r.sensor.requests);  // 2 + miss + 3 in a row
+}
+
+void test_carousel_near_target_switches_to_fine_steps() {
+  CarouselRig r;
+  r.sensor.readings = {kNearTarget, trayReading(kTarget)};
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_size_t(1, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT32(-4, r.motor.moves[0]);  // fine search starts backward
+}
+
+void test_carousel_fine_search_sweeps_then_resumes() {
+  CarouselRig r;
+  r.sensor.readings.push_back(kNearTarget);
+  for (int i = 0; i < 42; ++i) r.sensor.readings.push_back(kDark);
+  r.sensor.readings.push_back(kNearTarget);  // repeats from here on
+  r.carousel.moveToSlot(kTarget, Station::Output);
+  for (int i = 0; i < 20000 && r.motor.moves.size() < 45; ++i) {
+    r.carousel.update();
+  }
+  TEST_ASSERT_EQUAL_size_t(45, r.motor.moves.size());
+  // Back to -24, forward to +24, back to -24, forward to +24.
+  for (size_t i = 0; i < 6; ++i) TEST_ASSERT_EQUAL_INT32(-4, r.motor.moves[i]);
+  for (size_t i = 6; i < 18; ++i) TEST_ASSERT_EQUAL_INT32(4, r.motor.moves[i]);
+  for (size_t i = 18; i < 30; ++i) TEST_ASSERT_EQUAL_INT32(-4, r.motor.moves[i]);
+  for (size_t i = 30; i < 42; ++i) TEST_ASSERT_EQUAL_INT32(4, r.motor.moves[i]);
+  // Inconclusive: forward bursts, and no fine search for 48 forward steps.
+  TEST_ASSERT_EQUAL_INT32(24, r.motor.moves[42]);
+  TEST_ASSERT_EQUAL_INT32(24, r.motor.moves[43]);  // near, but cooling down
+  TEST_ASSERT_EQUAL_INT32(-4, r.motor.moves[44]);  // fine search again
+}
+
+void test_carousel_gives_up_after_max_steps() {
   CarouselRig r;
   r.sensor.readings = {kDark};
-  r.carousel.startHoming();
-  r.runUntilIdle();
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::HardwareFault);
+  TEST_ASSERT_EQUAL_UINT32(8192, r.carousel.searchSteps());
+  // 341 bursts of 24 = 8184, then the last 8 steps up to the limit.
+  TEST_ASSERT_EQUAL_size_t(342, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT32(8, r.motor.moves.back());
+  TEST_ASSERT_EQUAL_INT(1, r.motor.releases);  // coils off after a fault
+  TEST_ASSERT_TRUE(r.carousel.isHomed());      // can search again
+}
+
+void test_carousel_gives_up_after_timeout() {
+  CarouselRig r;
+  r.sensor.readings = {kDark};
+  gNowMs = 1000;
+  r.carousel.moveToSlot(kTarget, Station::Output);
+  for (int i = 0; i < 10; ++i) r.carousel.update();
+  gNowMs = 1000 + 179999;
+  r.carousel.update();
+  TEST_ASSERT_TRUE(r.carousel.isBusy());
+  gNowMs = 1000 + 180000;
+  r.carousel.update();
+  TEST_ASSERT_FALSE(r.carousel.isBusy());
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::HardwareFault);
+  TEST_ASSERT_EQUAL_INT(1, r.motor.releases);
+}
+
+void test_carousel_read_failure_is_a_fault() {
+  CarouselRig r;
+  r.sensor.readings = {kDark};
+  r.sensor.failOnRead = 2;
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::HardwareFault);
+  TEST_ASSERT_EQUAL_size_t(1, r.motor.moves.size());
+  TEST_ASSERT_EQUAL_INT(1, r.motor.releases);
+  // Like the test sketch, the sensor stays faulted until a reset.
+  TEST_ASSERT_TRUE(r.carousel.moveToSlot(kTarget, Station::Output) ==
+                   Result::HardwareFault);
+}
+
+void test_carousel_forward_can_be_flipped() {
+  CarouselConfig config = carouselConfig();
+  config.forward = -1;
+  CarouselRig r(config);
+  r.sensor.readings = {kDark, kNearTarget, trayReading(kTarget)};
+  r.search(kTarget);
+  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
+  TEST_ASSERT_EQUAL_INT32(-24, r.motor.moves[0]);
+  TEST_ASSERT_EQUAL_INT32(4, r.motor.moves[1]);  // fine starts the other way
+}
+
+void test_carousel_stop_releases_and_unhomes() {
+  CarouselRig r;
+  r.sensor.readings = {kDark};
+  r.carousel.moveToSlot(kTarget, Station::Output);
+  r.carousel.update();
+  r.carousel.stop();
+  TEST_ASSERT_FALSE(r.carousel.isBusy());
   TEST_ASSERT_FALSE(r.carousel.isHomed());
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::HardwareFault);
-}
-
-void test_carousel_turns_default_amount_and_checks_colour() {
-  CarouselRig r;
-  r.homeAt(2);
-  r.sensor.readings.push_back(trayReading(5));
-  TEST_ASSERT_TRUE(r.carousel.moveToSlot(5, Station::Output) == Result::Ok);
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
-  TEST_ASSERT_EQUAL_UINT8(5, r.carousel.currentSlot());
-  TEST_ASSERT_EQUAL_INT(1, r.motor.moves.size());
-  TEST_ASSERT_EQUAL_INT32(1755, r.motor.moves[0]);
-  TEST_ASSERT_EQUAL_UINT16(1000, r.motor.lastInterval);
-}
-
-void test_carousel_corrects_when_it_lands_on_wrong_tray() {
-  CarouselRig r;
-  r.homeAt(2);
-  r.sensor.readings.push_back(trayReading(4));  // fell one short
-  r.sensor.readings.push_back(trayReading(5));
-  r.carousel.moveToSlot(5, Station::Output);
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
-  TEST_ASSERT_EQUAL_UINT8(5, r.carousel.currentSlot());
-  TEST_ASSERT_EQUAL_INT(2, r.motor.moves.size());
-  TEST_ASSERT_EQUAL_INT32(585, r.motor.moves[1]);  // one tray more
-}
-
-void test_carousel_gives_up_after_too_many_corrections() {
-  CarouselRig r;
-  r.homeAt(2);
-  r.sensor.readings.push_back(trayReading(4));  // never reaches tray 5
-  r.carousel.moveToSlot(5, Station::Output);
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::HardwareFault);
-}
-
-void test_carousel_already_there_only_checks() {
-  CarouselRig r;
-  r.homeAt(4);
-  r.sensor.readings.push_back(trayReading(4));
-  r.carousel.moveToSlot(4, Station::Output);
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
-  TEST_ASSERT_EQUAL_INT(0, r.motor.moves.size());
-}
-
-void test_carousel_turns_the_other_way_if_flipped() {
-  CarouselConfig config = carouselConfig();
-  config.direction = -1;
-  CarouselRig r(config);
-  r.homeAt(0);
-  r.sensor.readings.push_back(trayReading(1));
-  r.carousel.moveToSlot(1, Station::Output);
-  r.runUntilIdle();
-  TEST_ASSERT_EQUAL_INT32(-585, r.motor.moves[0]);
-}
-
-void test_carousel_sensor_failure_is_a_fault() {
-  CarouselRig r;
-  r.sensor.failRequests = true;
-  TEST_ASSERT_TRUE(r.carousel.startHoming() == Result::HardwareFault);
-  TEST_ASSERT_FALSE(r.carousel.isBusy());
-}
-
-void test_carousel_without_colour_trusts_steps() {
-  CarouselConfig config = carouselConfig();
-  config.checkColor = false;
-  CarouselRig r(config);
-
-  TEST_ASSERT_TRUE(r.carousel.startHoming() == Result::Ok);
-  TEST_ASSERT_TRUE(r.carousel.isHomed());
-  TEST_ASSERT_EQUAL_UINT8(0, r.carousel.currentSlot());
-
-  r.carousel.moveToSlot(3, Station::Output);
-  r.runUntilIdle();
-  TEST_ASSERT_TRUE(r.carousel.lastResult() == Result::Ok);
-  TEST_ASSERT_EQUAL_UINT8(3, r.carousel.currentSlot());
-  TEST_ASSERT_EQUAL_INT32(1755, r.motor.moves[0]);
-
-  r.carousel.moveToSlot(3, Station::Output);  // already there
-  TEST_ASSERT_FALSE(r.carousel.isBusy());
-  TEST_ASSERT_EQUAL_INT(0, r.sensor.requests);  // sensor never used
+  TEST_ASSERT_EQUAL_INT(1, r.motor.releases);
 }
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_classify_exact_match);
+  RUN_TEST(test_classify_every_tray);
   RUN_TEST(test_classify_brightness_does_not_matter);
-  RUN_TEST(test_classify_dark_or_between_is_no_tray);
+  RUN_TEST(test_classify_dark_or_saturated_is_unknown);
+  RUN_TEST(test_classify_needs_distance_and_margin);
+  RUN_TEST(test_carousel_move_before_homing_is_refused);
+  RUN_TEST(test_carousel_homing_fails_without_sensor);
+  RUN_TEST(test_carousel_bad_slot_is_refused);
+  RUN_TEST(test_carousel_already_on_tray_needs_three_matches);
+  RUN_TEST(test_carousel_bursts_forward_until_found);
+  RUN_TEST(test_carousel_one_bad_reading_restarts_the_count);
+  RUN_TEST(test_carousel_near_target_switches_to_fine_steps);
+  RUN_TEST(test_carousel_fine_search_sweeps_then_resumes);
+  RUN_TEST(test_carousel_gives_up_after_max_steps);
+  RUN_TEST(test_carousel_gives_up_after_timeout);
+  RUN_TEST(test_carousel_read_failure_is_a_fault);
+  RUN_TEST(test_carousel_forward_can_be_flipped);
+  RUN_TEST(test_carousel_stop_releases_and_unhomes);
   RUN_TEST(test_lift_raises_then_lowers_by_measured_steps);
   RUN_TEST(test_lift_direction_can_be_flipped);
   RUN_TEST(test_lift_already_there_does_nothing);
   RUN_TEST(test_lift_stop_mid_move_loses_position);
   RUN_TEST(test_roller_feeds_one_bill_in_measured_steps);
-  RUN_TEST(test_carousel_steps_between_slots);
-  RUN_TEST(test_carousel_move_before_homing_is_refused);
-  RUN_TEST(test_carousel_homing_reads_the_tray_in_place);
-  RUN_TEST(test_carousel_homing_creeps_until_it_sees_a_tray);
-  RUN_TEST(test_carousel_centres_after_catching_a_marker_edge);
-  RUN_TEST(test_carousel_homing_gives_up_if_no_tray);
-  RUN_TEST(test_carousel_turns_default_amount_and_checks_colour);
-  RUN_TEST(test_carousel_corrects_when_it_lands_on_wrong_tray);
-  RUN_TEST(test_carousel_gives_up_after_too_many_corrections);
-  RUN_TEST(test_carousel_already_there_only_checks);
-  RUN_TEST(test_carousel_turns_the_other_way_if_flipped);
-  RUN_TEST(test_carousel_sensor_failure_is_a_fault);
-  RUN_TEST(test_carousel_without_colour_trusts_steps);
   return UNITY_END();
 }

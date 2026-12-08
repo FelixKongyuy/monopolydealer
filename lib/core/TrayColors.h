@@ -1,14 +1,16 @@
 // TrayColors.h - works out which carousel tray is over the colour sensor.
 // Owner: Osy.
 //
-// Every tray has a colour marker underneath it. Tray n holds Denom n
+// Every tray has a coloured patch underneath it. Tray n holds Denom n
 // (Money.h), so knowing the tray tells us the bill type.
 //
-// A raw reading gets brighter or darker with the light, so each colour is
-// first turned into a share of the total light (parts per 1000 of "clear").
-// The tray whose reference colour is closest wins, as long as it is close
-// enough. Otherwise the answer is kNoTray (e.g. the sensor is between two
-// trays).
+// This is the matching from sensor-tests/carousel-search, unchanged:
+//  - A reading that is too dark (clear below minClear) or saturated on any
+//    channel is unusable.
+//  - Each channel becomes 1000 x channel / clear, so brightness drops out.
+//  - The tray whose reference is closest (straight-line distance) wins, but
+//    only if it is within maxDistance AND at least minMargin closer than the
+//    second-closest tray. Otherwise the answer is "unknown" (-1).
 //
 // Plain C++ only, so it runs in the laptop tests.
 
@@ -19,22 +21,37 @@
 #include "Money.h"
 #include "Types.h"
 
-// A colour as parts per 1000 of the clear channel.
+// A colour as 1000 x channel / clear.
 struct TrayColor {
-  uint16_t red;
-  uint16_t green;
-  uint16_t blue;
+  float red;
+  float green;
+  float blue;
 };
 
-constexpr uint8_t kNoTray = 0xFF;
+struct ColorMatchSettings {
+  uint16_t minClear;    // darker than this = no patch under the sensor
+  uint16_t saturation;  // any channel at or above this = too bright to trust
+  float maxDistance;    // furthest a reading may be from its tray's colour
+  float minMargin;      // how much closer the best tray must be than the next
+};
 
-TrayColor normaliseColor(const ColorReading& reading);
+constexpr int8_t kUnknownTray = -1;
 
-// Sum of the three channel differences.
-uint16_t colorDistance(const TrayColor& a, const TrayColor& b);
+struct TrayMatch {
+  int8_t tray;   // 0 to kSlotCount - 1, or kUnknownTray
+  float best;    // distance to the closest tray (9999 if unusable)
+  float margin;  // second-closest distance minus best (0 if unusable)
+};
 
-// `references` holds kSlotCount colours, tray 0 first. Returns the tray
-// (0 to kSlotCount - 1) whose reference colour is closest, or kNoTray if the
-// reading is darker than minClear or no tray is within maxDistance.
-uint8_t classifyTray(const ColorReading& reading, const TrayColor* references,
-                     uint16_t maxDistance, uint16_t minClear);
+// True if the reading is bright enough and not saturated.
+bool usableReading(const ColorReading& reading,
+                   const ColorMatchSettings& settings);
+
+// Straight-line distance from the reading to one tray's colour. Only
+// meaningful for a usable reading.
+float distanceToTray(const ColorReading& reading, const TrayColor& tray);
+
+// `references` holds kSlotCount colours, tray 0 first.
+TrayMatch classifyTray(const ColorReading& reading,
+                       const TrayColor* references,
+                       const ColorMatchSettings& settings);

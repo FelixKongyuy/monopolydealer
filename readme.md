@@ -55,7 +55,7 @@ monopolydealer/
 │   └── workflows/ci.yml      # GitHub builds and tests every pull request
 ├── include/config/
 │   ├── pins.h                # every pin number lives here and only here (Zen)
-│   └── calibration.h         # motor steps and speeds, tray marker colours (Felix)
+│   └── calibration.h         # motor steps and speeds, tray colours (Felix)
 ├── lib/
 │   ├── core/                 # pure logic, NO Arduino.h, runs on a laptop
 │   │   ├── Types.h           # Result error codes, ColorReading
@@ -77,9 +77,9 @@ monopolydealer/
 │   │   ├── MatrixKeypad.*    # 4x4 membrane keypad on 8 pins (Minh)
 │   │   ├── DebouncedButton.* # push button driver (unused for now)
 │   │   ├── Uln2003Stepper.*  # 28BYJ-48 stepper on a ULN2003 board (Felix)
-│   │   └── Apds9960ColorSensor.* # colour sensor under the carousel (Osy)
+│   │   └── Tcs34725ColorSensor.* # TCS34725 colour sensor under the carousel (Osy)
 │   ├── mechanisms/           # carousel, lift and roller logic, NO Arduino.h
-│   │   ├── StepperCarousel.* # turns to a tray and checks its colour (Milo)
+│   │   ├── StepperCarousel.* # searches for a tray by its colour (Milo)
 │   │   ├── StepperLift.*     # raises and lowers the roller wheel (Felix)
 │   │   └── StepperRoller.*   # pushes out one bill (Milo)
 │   └── app/                  # decides what happens next, NO Arduino.h
@@ -87,7 +87,7 @@ monopolydealer/
 │       ├── IBank.h           # what the menus need from the backend (Aung, draft)
 │       ├── CarouselBank.*    # the real backend: turn, lift, feed, lower (Aung)
 │       └── SimulatedBank.h   # fake backend for testing the menus with no motors
-├── sensor-tests/             # small sketches to check each part on its own (pin finder, tray colours)
+├── sensor-tests/             # small sketches to check each part on its own (pin finder, motor test, carousel colour search)
 ├── docs/                     # team updates
 ├── src/
 │   └── main.cpp              # creates every part and calls update() in loop()

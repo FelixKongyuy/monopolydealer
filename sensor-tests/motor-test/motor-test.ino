@@ -6,9 +6,10 @@
  * settings from include/config/calibration.h. No colour sensor needed.
  *
  * Wiring (ULN2003 IN1-IN4):
- *   Lift (rack and pinion)  A0, A1, A2, A3
+ *   Lift (rack and pinion)  D30, D31, D32, D33
  *   Carousel                A12, A13, A14, A15
- *   Output roller           D30, D31, D32, D33
+ *   Output roller           A0, A1, A2, A3
+ *   (same as sensor-tests/carousel-search)
  *   Driver + and - go to the power bank rails, and the power bank's -
  *   must also connect to a Mega GND.
  *
@@ -25,7 +26,7 @@
  *   x  stop (while a motor is running)
  *
  * If a motor goes the wrong way, change its direction below and note it in
- * calibration.h (kLiftRaiseDirection, kCarouselDirection,
+ * calibration.h (kLiftRaiseDirection, kCarouselForward,
  * kRollerFeedDirection).
  *
  * This is a standalone test sketch, so it uses delay(). The real program
@@ -39,9 +40,9 @@ struct Motor {
   uint8_t phase;
 };
 
-Motor lift = {"Lift", {A0, A1, A2, A3}, -1, 0};  // -1: measured on the build
+Motor lift = {"Lift", {30, 31, 32, 33}, -1, 0};  // -1: measured on the build
 Motor carousel = {"Carousel", {A12, A13, A14, A15}, 1, 0};
-Motor roller = {"Roller", {30, 31, 32, 33}, 1, 0};
+Motor roller = {"Roller", {A0, A1, A2, A3}, -1, 0};  // -1: carousel-search
 
 const long liftSteps = 1650;
 const unsigned int liftIntervalUs = 5000;  // slower = stronger

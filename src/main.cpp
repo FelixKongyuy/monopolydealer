@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 
-#include "Apds9960ColorSensor.h"
 #include "CarouselBank.h"
 #include "LcdDisplay.h"
 #include "MatrixKeypad.h"
@@ -12,6 +11,7 @@
 #include "StepperCarousel.h"
 #include "StepperLift.h"
 #include "StepperRoller.h"
+#include "Tcs34725ColorSensor.h"
 #include "Uln2003Stepper.h"
 #include "config/calibration.h"
 #include "config/pins.h"
@@ -30,24 +30,30 @@ MatrixKeypad keypad(kPinKeypadRows, kPinKeypadCols);
 
 Uln2003Stepper liftMotor(kPinLiftIn1, kPinLiftIn2, kPinLiftIn3, kPinLiftIn4,
                          /*holdWhenIdle=*/true);
+// The carousel holds its coils between moves and on the tray it found,
+// like the colour search test.
 Uln2003Stepper carouselMotor(kPinCarouselIn1, kPinCarouselIn2,
                              kPinCarouselIn3, kPinCarouselIn4,
-                             /*holdWhenIdle=*/false);
+                             /*holdWhenIdle=*/true);
 Uln2003Stepper rollerMotor(kPinOutputRollerIn1, kPinOutputRollerIn2,
                            kPinOutputRollerIn3, kPinOutputRollerIn4,
                            /*holdWhenIdle=*/false);
-Apds9960ColorSensor traySensor(kPinTrayLed);
+Tcs34725ColorSensor traySensor(kColorFreshMs);
+
+uint32_t clockMs() { return millis(); }
 
 // ---------- Mechanisms ----------
 StepperLift lift(liftMotor, LiftConfig{kLiftRaiseSteps, kLiftStepIntervalUs,
                                        kLiftRaiseDirection});
 StepperCarousel carousel(
     carouselMotor, traySensor,
-    CarouselConfig{kCarouselStepsPerRev, kCarouselStepIntervalUs,
-                   kCarouselDirection, kCarouselSearchSteps,
-                   kCarouselEdgeToCentreSteps, kCarouselMaxCorrections,
-                   kCarouselCheckColor, kTrayColors, kTrayColorMaxDistance,
-                   kTrayColorMinClear});
+    CarouselConfig{kCarouselStepIntervalUs, kCarouselForward,
+                   kCarouselBurstSteps, kCarouselFineSteps,
+                   kCarouselFineRange, kCarouselFineSweeps,
+                   kCarouselFineCooldownSteps, kCarouselRequiredMatches,
+                   kCarouselNearDistance, kCarouselSearchTimeoutMs,
+                   kCarouselMaxSearchSteps, kTrayColors, kTrayColorMatch,
+                   clockMs});
 StepperRoller outputRoller(
     rollerMotor, RollerConfig{kRollerFeedSteps, kRollerStepIntervalUs,
                               kRollerFeedDirection});
@@ -66,11 +72,10 @@ void setup() {
   keypad.begin();
 
   if (!kUseSimulatedBank) {
-    if (kCarouselCheckColor) traySensor.begin();
     lift.begin();
-    carousel.begin();
+    carousel.begin();  // also starts the colour sensor
     outputRoller.begin();
-    carouselBank.begin(kStartStock);  // starts by finding the tray in place
+    carouselBank.begin(kStartStock);  // checks the colour sensor answered
   }
 
   ui.begin(millis());
